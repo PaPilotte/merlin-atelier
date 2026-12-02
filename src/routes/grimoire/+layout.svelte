@@ -34,6 +34,7 @@
     display: flex;
     gap: 0.25rem;
     padding: 0.7rem 1.2rem 0;
+    background: color-mix(in srgb, var(--fond) 60%, transparent);
     border-bottom: 1px solid var(--bord);
     overflow-x: auto;
     flex-shrink: 0;
@@ -54,9 +55,30 @@
     color: var(--encre);
     border-bottom-color: var(--accent);
   }
+  .onglets-g a.actif :global(svg) {
+    color: var(--accent);
+  }
   @media (max-width: 860px) {
+    .grimoire {
+      min-height: auto;
+    }
     .grimoire.plein {
-      height: calc(100dvh - 60px - env(safe-area-inset-bottom));
+      height: calc(var(--vh-visible, 100dvh) - var(--bas-mobile) - env(safe-area-inset-top));
+    }
+    /* Quatre onglets égaux qui tiennent dans la largeur */
+    .onglets-g {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0;
+      padding: 0.2rem 0.4rem 0;
+      scrollbar-width: none;
+    }
+    .onglets-g a {
+      flex-direction: column;
+      gap: 0.1rem;
+      padding: 0.45rem 0.2rem 0.4rem;
+      font-size: 0.85rem;
+      justify-content: center;
     }
   }
 </style>

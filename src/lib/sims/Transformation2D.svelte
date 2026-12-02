@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   // Une matrice 2×2 agit sur le plan. Pat peut glisser î et ĵ, éditer les coefficients,
   // animer de I vers A, et (si Merlin l'a demandé) PRÉDIRE avant de révéler det et valeurs propres.
+  import { bloquerDefilement } from '#lib/client/gestes.ts';
   import { onMount } from 'svelte';
 
   let { params: entree = {} }: { params?: Record<string, any> } = $props();
@@ -166,8 +167,8 @@
       <path d={fleche(M[0][0], M[1][0])} class="vec v-i" />
       <path d={fleche(M[0][1], M[1][1])} class="vec v-j" />
       {#if editable}
-        <circle cx={px(M[0][0])} cy={py(M[1][0])} r="11" class="poignee p-i" role="slider" aria-label="Glisser î (première colonne)" aria-valuenow={a} tabindex="-1" onpointerdown={(e) => { prise = 'i'; (e.target as Element).setPointerCapture?.(e.pointerId); }} />
-        <circle cx={px(M[0][1])} cy={py(M[1][1])} r="11" class="poignee p-j" role="slider" aria-label="Glisser ĵ (deuxième colonne)" aria-valuenow={b} tabindex="-1" onpointerdown={(e) => { prise = 'j'; (e.target as Element).setPointerCapture?.(e.pointerId); }} />
+        <circle cx={px(M[0][0])} cy={py(M[1][0])} r="18" class="poignee p-i" use:bloquerDefilement role="slider" aria-label="Glisser î (première colonne)" aria-valuenow={a} tabindex="-1" onpointerdown={(e) => { prise = 'i'; (e.target as Element).setPointerCapture?.(e.pointerId); }} />
+        <circle cx={px(M[0][1])} cy={py(M[1][1])} r="18" class="poignee p-j" use:bloquerDefilement role="slider" aria-label="Glisser ĵ (deuxième colonne)" aria-valuenow={b} tabindex="-1" onpointerdown={(e) => { prise = 'j'; (e.target as Element).setPointerCapture?.(e.pointerId); }} />
       {/if}
       <text x={px(M[0][0]) + 10} y={py(M[1][0]) + 16} class="etiq i">î</text>
       <text x={px(M[0][1]) + 10} y={py(M[1][1]) - 8} class="etiq j">ĵ</text>
@@ -210,6 +211,9 @@
 
 <style>
   .sim {
+    /* î en vert mousse, ĵ en rouge de la robe : lisibles sur parchemin comme à la chandelle */
+    --vi: color-mix(in srgb, var(--f-solide) 85%, var(--encre));
+    --vj: var(--sceau);
     display: flex;
     gap: 1rem;
     flex-wrap: wrap;
@@ -222,8 +226,10 @@
     background: var(--surface);
     border: 1px solid var(--bord);
     border-radius: var(--r-petit);
-    touch-action: none;
+    /* la page défile au doigt ; seules les poignées de î et ĵ captent le geste */
+    touch-action: pan-y pinch-zoom;
     user-select: none;
+    -webkit-user-select: none;
   }
   .grille0 {
     stroke: var(--bord);
@@ -258,10 +264,10 @@
     stroke-linecap: round;
   }
   .v-i {
-    stroke: #2f9a5b;
+    stroke: var(--vi);
   }
   .v-j {
-    stroke: #d0453a;
+    stroke: var(--vj);
   }
   .v-extra {
     stroke: var(--or);
@@ -271,6 +277,7 @@
     fill: transparent;
     stroke: transparent;
     cursor: grab;
+    touch-action: none;
   }
   .poignee:hover {
     fill: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -283,11 +290,11 @@
     stroke-width: 3px;
   }
   .etiq.i {
-    fill: #2f9a5b;
+    fill: var(--vi);
     font-weight: 700;
   }
   .etiq.j {
-    fill: #d0453a;
+    fill: var(--vj);
     font-weight: 700;
   }
   .propre-t {
@@ -326,10 +333,10 @@
     font-family: var(--police-mono);
   }
   .cases input.i {
-    border-left: 3px solid #2f9a5b;
+    border-left: 3px solid var(--vi);
   }
   .cases input.j {
-    border-left: 3px solid #d0453a;
+    border-left: 3px solid var(--vj);
   }
   dl {
     display: grid;
@@ -356,11 +363,11 @@
     font-size: 0.85rem;
   }
   .ci {
-    color: #2f9a5b;
+    color: var(--vi);
     font-weight: 700;
   }
   .cj {
-    color: #d0453a;
+    color: var(--vj);
     font-weight: 700;
   }
   input[type='range'] {

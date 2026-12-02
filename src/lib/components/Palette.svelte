@@ -1,5 +1,6 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { api } from '#lib/client/api.ts';
 
@@ -54,8 +55,9 @@
   });
 
   function ouvrir(r: Resultat) {
-    onfermer();
-    goto(lien(r));
+    // La palette occupe une entrée d'historique : on la remplace par la page choisie,
+    // pour qu'un « retour » ramène là où on était, sans rouvrir la palette.
+    goto(lien(r), { replace: page.state.calque === 'palette' });
   }
 
   function clavier(e: KeyboardEvent) {
@@ -82,7 +84,11 @@
 
 <div class="voile" role="presentation" onclick={onfermer}></div>
 <div class="palette carte" role="dialog" aria-modal="true" aria-label="Recherche">
-  <input bind:this={champ} bind:value={q} onkeydown={clavier} class="entree" placeholder="Notion, séance, PDF de cours, action…" aria-label="Rechercher" />
+  <div class="tete">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35" /></svg>
+    <input bind:this={champ} bind:value={q} onkeydown={clavier} class="entree" placeholder="Notion, séance, PDF de cours, action…" aria-label="Rechercher" enterkeyhint="go" autocomplete="off" />
+    <button class="fermer" onclick={onfermer}>Fermer</button>
+  </div>
   <ul role="listbox">
     {#each resultats as r, i (r.genre + r.ref)}
       <li role="option" aria-selected={i === sel}>
@@ -105,9 +111,10 @@
   .voile {
     position: fixed;
     inset: 0;
-    background: rgb(10 8 20 / 0.35);
+    background: var(--voile);
     z-index: 90;
-    backdrop-filter: blur(2px);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
   }
   .palette {
     position: fixed;
@@ -116,19 +123,43 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(640px, calc(100vw - 2rem));
-    max-height: 70vh;
+    max-height: 70dvh;
     display: flex;
     flex-direction: column;
     box-shadow: var(--ombre-forte);
     overflow: hidden;
+    background: var(--surface);
+    animation: apparait 0.15s ease-out;
+  }
+  .tete {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0 0.5rem 0 1.1rem;
+    border-bottom: 1px solid var(--bord);
+    color: var(--encre-3);
   }
   .entree {
+    flex: 1;
+    min-width: 0;
     border: none;
-    border-bottom: 1px solid var(--bord);
-    padding: 1rem 1.1rem;
-    font-size: 1.05rem;
+    padding: 1rem 0;
+    font-size: 1.1rem;
     background: transparent;
     outline: none;
+  }
+  .entree::placeholder {
+    font-style: italic;
+    color: var(--encre-3);
+  }
+  .fermer {
+    display: none;
+    width: auto;
+    border: none;
+    background: none;
+    color: var(--accent-encre);
+    padding: 0.5rem;
+    cursor: pointer;
   }
   ul {
     list-style: none;
@@ -150,6 +181,11 @@
   }
   button.sel {
     background: var(--accent-doux);
+  }
+  li.vide {
+    padding: 1.2rem;
+    font-style: italic;
+    color: var(--encre-3);
   }
   .genre {
     flex: 0 0 4.2rem;
@@ -179,5 +215,23 @@
     display: flex;
     gap: 0.3rem;
     align-items: center;
+  }
+  /* Sur téléphone : la palette occupe le haut de l'écran, au-dessus du clavier. */
+  @media (max-width: 860px), (pointer: coarse) {
+    .palette {
+      top: calc(env(safe-area-inset-top) + 0.5rem);
+      width: calc(100vw - 1rem);
+      max-height: calc(var(--vh-visible, 100dvh) - env(safe-area-inset-top) - 1rem);
+      border-radius: 14px;
+    }
+    .fermer {
+      display: block;
+    }
+    .aide {
+      display: none;
+    }
+    ul button {
+      padding: 0.75rem 0.7rem;
+    }
   }
 </style>

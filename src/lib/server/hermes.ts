@@ -46,10 +46,9 @@ export function arreter(conversation: string) {
   tours.get(conversation)?.controle.abort();
 }
 
+// Envoyé à chaque tour : à garder court (le détail est dans le skill merlin-atelier, chargé au besoin).
 const INSTRUCTIONS =
-  "Canal : l'Atelier, l'interface web de Pat. Le Markdown, les blocs de code et les schémas ASCII s'y affichent bien. " +
-  'Les outils mcp_atelier_* te permettent d’afficher à côté du chat une simulation, une notion, un QCM cliquable ou ta progression ' +
-  '(voir le skill merlin-atelier). Les pièces jointes de Pat sont dans ~/grimoire/depot/ : leurs chemins sont donnés dans son message.';
+  "Canal : l'Atelier (interface web de Pat ; Markdown et ASCII bien rendus). Outils mcp_atelier_* : voir le skill merlin-atelier.";
 
 const NOMS_OUTILS: [RegExp, string][] = [
   [/^mcp_moodle_/, 'Moodle'],

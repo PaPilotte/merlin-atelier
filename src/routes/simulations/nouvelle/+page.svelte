@@ -115,7 +115,10 @@
   }
   @media (max-width: 900px) {
     .colonnes {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .apercu {
+      padding: 0.8rem 0.7rem;
     }
   }
 </style>

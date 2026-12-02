@@ -83,13 +83,14 @@
     ondrop={(e) => { e.preventDefault(); survol = false; if (e.dataTransfer?.files) televerser(e.dataTransfer.files); }}
   >
     <Icone nom="depot" taille={28} />
-    <strong>{enCours ? `Téléversement de ${enCours} fichier(s)…` : 'Glisse, colle (Ctrl V) ou clique pour choisir'}</strong>
-    <span class="muet petit-texte">Sur téléphone : prends directement une photo de ta feuille.</span>
+    <strong class="souris">{enCours ? `Téléversement de ${enCours} fichier(s)…` : 'Glisse, colle (Ctrl V) ou clique pour choisir'}</strong>
+    <strong class="doigt">{enCours ? `Téléversement de ${enCours} fichier(s)…` : 'Touche pour photographier ta feuille ou choisir un fichier'}</strong>
+    <span class="muet petit-texte souris">Sur téléphone : prends directement une photo de ta feuille.</span>
     <input bind:this={input} type="file" multiple hidden accept="image/*,.pdf,.py,.c,.h,.cpp,.hpp,.java,.js,.ts,.vhd,.vhdl,.v,.sv,.asm,.s,.txt,.md,.csv,.json,.ipynb,.kicad_sch" onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) televerser(f); }} />
   </div>
   <input class="champ note" placeholder="Note pour Merlin (optionnel) : « exercice 3 du labo 4, je bloque à la ligne 12 »" bind:value={note} />
 
-  <div class="puces">
+  <div class="puces defile-x">
     {#each genres as g}<button class="puce" class:on={genre === g.v} onclick={() => (genre = g.v)}>{g.l}</button>{/each}
   </div>
 
@@ -114,6 +115,7 @@
     </div>
 
     {#if detail}
+      <a class="voile voile-detail" href="/depot" aria-label="Fermer" tabindex="-1"></a>
       <aside class="detail carte">
         <div class="ligne">
           <h2>{detail.nom}</h2>
@@ -155,6 +157,19 @@
     cursor: pointer;
     color: var(--encre-2);
     box-shadow: none;
+  }
+  .doigt,
+  .voile-detail {
+    display: none;
+  }
+  @media (hover: none) and (pointer: coarse) {
+    .souris {
+      display: none;
+    }
+    .doigt {
+      display: block;
+      text-align: center;
+    }
   }
   .zone.survol {
     border-color: var(--accent);
@@ -305,13 +320,27 @@
     }
     .detail {
       position: fixed;
-      inset: 0.5rem 0.5rem calc(68px + env(safe-area-inset-bottom)) 0.5rem;
+      inset: calc(env(safe-area-inset-top) + 2.5rem) 0 var(--bas-mobile) 0;
       z-index: 30;
       max-height: none;
+      border-radius: 18px 18px 0 0;
       box-shadow: var(--ombre-forte);
+      overscroll-behavior: contain;
+      animation: monte 0.22s ease-out;
+    }
+    .voile-detail {
+      display: block;
+      z-index: 29;
     }
     .page {
-      padding: 1rem;
+      padding: 1.1rem 0.75rem 2rem;
+    }
+    .grille {
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 0.5rem;
+    }
+    .zone {
+      padding: 1.3rem 1rem;
     }
   }
 </style>

@@ -103,6 +103,16 @@
     padding: 1.2rem;
     margin-top: 0.8rem;
   }
+  @media (max-width: 640px) {
+    .scene {
+      padding: 0.8rem 0.7rem;
+      margin-left: -0.25rem;
+      margin-right: -0.25rem;
+    }
+    .entete > div {
+      flex-basis: 100%;
+    }
+  }
   .edition {
     padding: 0.8rem;
     margin-top: 0.8rem;

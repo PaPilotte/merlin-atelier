@@ -94,7 +94,7 @@
 </script>
 
 <div class="sim">
-  <svg bind:this={svg} viewBox="0 0 {L} {H}" role="img" aria-label="Graphique" onpointermove={bouger} onpointerleave={() => (survol = null)}>
+  <svg bind:this={svg} viewBox="0 0 {L} {H}" role="img" aria-label="Graphique" onpointerdown={bouger} onpointermove={bouger} onpointerleave={(e) => e.pointerType === 'mouse' && (survol = null)}>
     {#each graduations(X[0], X[1], 8) as gx}
       <line x1={sx(gx)} x2={sx(gx)} y1={M.h} y2={H - M.b} class="g" />
       <text x={sx(gx)} y={H - M.b + 16} class="t" text-anchor="middle">{fmt(gx)}</text>
@@ -118,7 +118,7 @@
   <div class="lecture mono petit-texte">
     {#if survol != null}
       x = {fmt(survol)} · {#each compilees as _, i}<span style="color:{PALETTE[i % PALETTE.length]}">{exprs[i]?.nom ?? `f${i + 1}`} = {fmt(valeurEn(i, survol))}</span>{' '}{/each}
-    {:else}<span class="muet">Survole le graphique pour lire les valeurs.</span>{/if}
+    {:else}<span class="muet">Survole ou touche le graphique pour lire les valeurs.</span>{/if}
   </div>
   <div class="exprs">
     {#each sources as _, i}
@@ -144,7 +144,8 @@
     background: var(--surface);
     border: 1px solid var(--bord);
     border-radius: var(--r-petit);
-    touch-action: none;
+    /* glisser à l'horizontale lit les valeurs ; à la verticale, la page défile normalement */
+    touch-action: pan-y;
   }
   .g {
     stroke: var(--bord);

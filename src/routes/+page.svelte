@@ -183,13 +183,15 @@
   }
   .date {
     margin: 0 0 0.2rem;
+    font-style: italic;
   }
   .date::first-letter {
     text-transform: uppercase;
   }
   h1 {
     margin: 0;
-    font-size: 1.9rem;
+    font-size: 2.2rem;
+    text-wrap: balance;
   }
   .retard {
     color: var(--f-fragile);
@@ -259,6 +261,7 @@
   .piege .texte {
     font-family: var(--police-titre);
     font-style: italic;
+    font-size: 1.05rem;
   }
   .calendrier {
     display: grid;
@@ -288,12 +291,13 @@
   .rempli {
     width: 100%;
     min-height: 0;
-    background: var(--f-solide);
+    background: linear-gradient(180deg, var(--or), color-mix(in srgb, var(--or) 50%, transparent));
     border-radius: 3px;
-    opacity: 0.75;
+    opacity: 0.7;
   }
   .rempli.auj {
-    background: var(--f-fragile);
+    background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 60%, transparent));
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent);
     opacity: 1;
   }
   .cours {
@@ -359,12 +363,34 @@
   @media (max-width: 860px) {
     .grille {
       grid-template-columns: minmax(0, 1fr);
+      gap: 0.8rem;
     }
     .page {
-      padding: 1rem 1rem 2rem;
+      padding: 1.1rem 0.75rem 2rem;
+    }
+    .entete {
+      margin-bottom: 1rem;
     }
     h1 {
-      font-size: 1.45rem;
+      font-size: 1.7rem;
+    }
+    .actions {
+      width: 100%;
+    }
+    .actions .bouton {
+      flex: 1;
+      justify-content: center;
+    }
+    .bloc {
+      padding: 1rem 0.95rem;
+    }
+    .notion,
+    .reprise,
+    .piege {
+      padding: 0.55rem 0.5rem;
+    }
+    .ligne-cours {
+      grid-template-columns: 5.5rem 1fr 1.6rem;
     }
   }
 </style>

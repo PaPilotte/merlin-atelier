@@ -8,6 +8,7 @@
   import Icone from '#lib/components/Icone.svelte';
   import { api, dateRelative } from '#lib/client/api.ts';
   import { ecouter, toast } from '#lib/client/direct.svelte.ts';
+  import { calqueOuvert, fermerCalque, glisserPourFermer, ouvrirCalque } from '#lib/client/gestes.ts';
   import { lirePosition, lireQcm } from '#lib/markdown.ts';
   import type { Cible, MessageChat } from '#lib/shared/types.ts';
 
@@ -20,7 +21,12 @@
   let cibles = $state<Cible[]>([]);
   let cibleActive = $state(0);
   let panneauOuvert = $state(false);
-  let listeOuverte = $state(false);
+  // Tiroir des séances (quand la colonne est masquée) : un calque, refermé par le geste « retour ».
+  const listeOuverte = $derived(calqueOuvert('seances'));
+  let mobile = $state(false);
+  let feuillePanneau = $state<HTMLElement>();
+  let tiroir = $state<HTMLElement>();
+  let enBas = $state(true);
   let qcmEvt = $state<{ question: string; options: { lettre: string; texte: string }[]; apres: number } | null>(null);
   let progEvt = $state<{ etape: number; total: number; nom: string; apres: number } | null>(null);
   let epreuve = $state(false);
@@ -78,7 +84,29 @@
   }
   function surDefilement() {
     collerEnBas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 80;
+    enBas = collerEnBas;
   }
+  function allerEnBas() {
+    collerEnBas = enBas = true;
+    fil.scrollTo({ top: fil.scrollHeight, behavior: 'smooth' });
+  }
+
+  // Sur téléphone, le panneau est une feuille par-dessus le chat : le geste « retour » la referme.
+  function ouvrirPanneau() {
+    panneauOuvert = true;
+    if (mobile) ouvrirCalque('panneau');
+  }
+  function fermerPanneau() {
+    if (mobile && calqueOuvert('panneau')) fermerCalque('panneau');
+    else panneauOuvert = false;
+  }
+  let calquePrecedent: string | undefined;
+  $effect(() => {
+    const c = page.state.calque;
+    if (calquePrecedent === 'panneau' && c !== 'panneau' && mobile) panneauOuvert = false;
+    calquePrecedent = c;
+  });
+  const basculerListe = () => (listeOuverte ? fermerCalque('seances') : ouvrirCalque('seances'));
 
   async function recharger() {
     const r = await api<{ messages: MessageChat[]; enCours: boolean }>(`/api/salle/${data.conversation.id}`);
@@ -182,7 +210,7 @@
       cibles = [...cibles.slice(-7), c];
       cibleActive = cibles.length - 1;
     }
-    panneauOuvert = true;
+    if (!panneauOuvert) ouvrirPanneau();
   }
 
   // Liens [[notion]] dans le chat : ouverts dans le panneau (Ctrl/Cmd+clic : nouvelle page).
@@ -197,8 +225,7 @@
 
   async function nouvelle(dire = '') {
     const r = await api<{ id: string }>('/api/salle', { method: 'POST', json: {} });
-    await goto(`/salle/${r.id}${dire ? `?dire=${encodeURIComponent(dire)}` : ''}`);
-    listeOuverte = false;
+    await goto(`/salle/${r.id}${dire ? `?dire=${encodeURIComponent(dire)}` : ''}`, { replace: listeOuverte });
   }
   async function enregistrerTitre() {
     renommer = false;
@@ -227,6 +254,10 @@
   ];
 
   onMount(() => {
+    const mq = matchMedia('(max-width: 860px)');
+    const majMobile = () => (mobile = mq.matches);
+    majMobile();
+    mq.addEventListener('change', majMobile);
     const fin = ecouter((e) => {
       if (e.type === 'afficher') afficher(e.cible);
       else if (e.type === 'qcm') {
@@ -253,20 +284,32 @@
     }
     return () => {
       fin();
+      mq.removeEventListener('change', majMobile);
       source?.close();
     };
   });
 </script>
 
+
 <svelte:head><title>{data.conversation.titre} · Salle d'étude</title></svelte:head>
 
 <div class="salle" class:avec-panneau={panneauOuvert && cibles.length}>
-  <aside class="seances" class:ouverte={listeOuverte}>
+  {#if listeOuverte}<div class="voile voile-seances" role="presentation" onclick={() => fermerCalque('seances')}></div>{/if}
+  <aside
+    class="seances"
+    class:ouverte={listeOuverte}
+    bind:this={tiroir}
+    use:glisserPourFermer={{ sens: 'gauche', fermer: () => fermerCalque('seances'), actif: () => listeOuverte }}
+  >
+    <div class="tete-seances">
+      <h2>Séances</h2>
+      {#if listeOuverte}<button class="bouton discret petit" onclick={() => fermerCalque('seances')} aria-label="Fermer la liste"><Icone nom="fermer" taille={18} /></button>{/if}
+    </div>
     <button class="bouton principal plein" onclick={() => nouvelle()}><Icone nom="plus" taille={16} /> Nouvelle séance</button>
     <p class="muet petit-texte aide">Une séance = une session Hermes. Commence-en une nouvelle à chaque sujet : Merlin relit alors sa mémoire à jour.</p>
     <nav>
       {#each data.conversations as c (c.id)}
-        <a href="/salle/{c.id}" class:actif={c.id === data.conversation.id} onclick={() => (listeOuverte = false)}>
+        <a href="/salle/{c.id}" class:actif={c.id === data.conversation.id} data-sveltekit-replacestate={listeOuverte ? 'true' : 'false'}>
           {#if c.epinglee}<Icone nom="epingle" taille={13} />{/if}
           <span class="t">{c.titre}</span>
           <span class="muet q">{dateRelative(c.maj)}</span>
@@ -277,23 +320,24 @@
 
   <section class="chat">
     <header class="entete">
-      <button class="bouton discret petit mobile" onclick={() => (listeOuverte = !listeOuverte)} aria-label="Séances"><Icone nom="liste" /></button>
+      <button class="bouton discret petit mobile" onclick={basculerListe} aria-label="Séances" aria-expanded={listeOuverte}><Icone nom="liste" taille={20} /></button>
       {#if renommer}
-        <input class="champ titre-champ" bind:value={titre} onblur={enregistrerTitre} onkeydown={(e) => e.key === 'Enter' && enregistrerTitre()} />
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="champ titre-champ" bind:value={titre} onblur={enregistrerTitre} onkeydown={(e) => e.key === 'Enter' && enregistrerTitre()} autofocus enterkeyhint="done" />
       {:else}
         <button class="titre" onclick={() => (renommer = true)} title="Renommer">{data.conversation.titre}</button>
       {/if}
       <span class="espace"></span>
-      <button class="bouton discret petit" class:on={data.conversation.epinglee} onclick={epingler} title="Épingler"><Icone nom="epingle" taille={16} /></button>
-      <button class="bouton discret petit" onclick={supprimer} title="Effacer"><Icone nom="poubelle" taille={16} /></button>
+      <button class="bouton discret petit" class:on={data.conversation.epinglee} onclick={epingler} title="Épingler" aria-label="Épingler"><Icone nom="epingle" taille={17} /></button>
+      <button class="bouton discret petit" onclick={supprimer} title="Effacer" aria-label="Effacer la séance"><Icone nom="poubelle" taille={17} /></button>
       {#if cibles.length}
-        <button class="bouton petit" class:on={panneauOuvert} onclick={() => (panneauOuvert = !panneauOuvert)} title="Panneau"><Icone nom="panneau" taille={16} /> {cibles.length}</button>
+        <button class="bouton petit" class:on={panneauOuvert} onclick={() => (panneauOuvert ? fermerPanneau() : ouvrirPanneau())} title="Ce que Merlin montre" aria-label="Panneau ({cibles.length})"><Icone nom="panneau" taille={16} /> {cibles.length}</button>
       {/if}
     </header>
 
     {#if position}
       <div class="progression" title="Progression de la leçon">
-        <span class="mono">📍 {position.etape}/{position.total}</span>
+        <span class="etape mono">{position.etape}/{position.total}</span>
         <div class="barre"><i style="width:{(Math.min(position.etape, position.total) / position.total) * 100}%"></i></div>
         <span class="nom">{position.nom}</span>
       </div>
@@ -303,7 +347,19 @@
     <div class="fil" bind:this={fil} onscroll={surDefilement} onclick={clicFil} role="log" aria-live="polite">
       {#if !messages.length && !enCours}
         <div class="accueil">
-          <img src="/favicon.svg" alt="" width="56" height="56" />
+          <svg class="chandelle" viewBox="0 0 80 120" aria-hidden="true">
+            <defs>
+              <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.45" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" /></radialGradient>
+              <linearGradient id="cire" x1="0" x2="1"><stop offset="0" stop-color="#d9c9a3" /><stop offset="0.6" stop-color="#f1e6c8" /><stop offset="1" stop-color="#bfae86" /></linearGradient>
+            </defs>
+            <circle class="halo" cx="40" cy="30" r="34" fill="url(#halo)" />
+            <path class="flamme" d="M40 12c5 8 8 12 8 18a8 8 0 0 1-16 0c0-6 3-10 8-18z" fill="#f2b84b" />
+            <path class="flamme coeur" d="M40 22c2.4 4 4 6 4 9a4 4 0 0 1-8 0c0-3 1.6-5 4-9z" fill="#fff1c8" />
+            <path d="M40 38v6" stroke="#3a2a18" stroke-width="1.6" />
+            <path d="M29 46c0-2 5-3 11-3s11 1 11 3v56H29z" fill="url(#cire)" />
+            <path d="M46 46c2 4 2 9 0 12" fill="none" stroke="#fff6dd" stroke-opacity=".7" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M18 104h44l-4 8H22z" fill="#6b4f2c" /><ellipse cx="40" cy="104" rx="22" ry="3.5" fill="#8a6a3c" />
+          </svg>
           <h2>Que veux-tu apprendre, jeune apprenti ?</h2>
           {#if data.dues}<p class="muet">{data.dues} notion{data.dues > 1 ? 's attendent' : ' attend'} la forge.</p>{/if}
           <div class="departs">
@@ -311,7 +367,7 @@
               <button class="bouton" onclick={() => (d.remplir ? composeur.remplir(d.texte) : envoyer(d.texte, []))}>{d.libelle}</button>
             {/each}
           </div>
-          <p class="muet petit-texte">Astuce : le bouton <strong>Épreuve</strong> donne le format « réponse · confiance · pensée brute ». Ta pensée compte plus que ta réponse.</p>
+          <p class="muet petit-texte astuce">Le bouton <strong>Épreuve</strong> donne le format « réponse · confiance · pensée brute ». Ta pensée compte plus que ta réponse.</p>
         </div>
       {/if}
       {#each messages as m (m.id)}
@@ -331,12 +387,15 @@
     </div>
 
     <div class="bas">
+      {#if !enBas && messages.length}
+        <button class="vers-bas" onclick={allerEnBas} aria-label="Aller au dernier message">↓</button>
+      {/if}
       {#if qcm}
         <div class="qcm">
           {#if qcmEvt?.question}<p class="q">{qcmEvt.question}</p>{/if}
-          <div class="options">
+          <div class="options" role="radiogroup" aria-label="Choix de réponse">
             {#each qcm as o}
-              <button class="option" class:on={lettre === o.lettre} onclick={() => { epreuve = true; lettre = o.lettre; composeur.focus(); }}>
+              <button class="option" role="radio" aria-checked={lettre === o.lettre} class:on={lettre === o.lettre} onclick={() => { epreuve = true; lettre = lettre === o.lettre ? '' : o.lettre; if (!mobile) composeur.focus(); }}>
                 <strong>{o.lettre}</strong> <span>{o.texte}</span>
               </button>
             {/each}
@@ -348,8 +407,14 @@
   </section>
 
   {#if panneauOuvert && cibles.length}
-    <div class="cote-panneau">
-      <Panneau bind:cibles bind:actif={cibleActive} titres={data.titres} onfermer={() => (panneauOuvert = false)} />
+    {#if mobile}<div class="voile voile-panneau" role="presentation" onclick={fermerPanneau}></div>{/if}
+    <div class="cote-panneau" bind:this={feuillePanneau}>
+      <span
+        class="poignee"
+        aria-hidden="true"
+        use:glisserPourFermer={{ sens: 'bas', fermer: fermerPanneau, feuille: () => feuillePanneau, actif: () => mobile }}
+      ></span>
+      <Panneau bind:cibles bind:actif={cibleActive} titres={data.titres} onfermer={fermerPanneau} />
     </div>
   {/if}
 </div>
@@ -357,27 +422,43 @@
 <style>
   .salle {
     display: grid;
-    grid-template-columns: 250px minmax(0, 1fr);
+    grid-template-columns: 260px minmax(0, 1fr);
     height: 100dvh;
   }
   .salle.avec-panneau {
-    grid-template-columns: 250px minmax(360px, 1fr) minmax(380px, 46%);
+    grid-template-columns: 260px minmax(360px, 1fr) minmax(380px, 46%);
   }
+
+  /* ─── Liste des séances ─── */
   .seances {
     border-right: 1px solid var(--bord);
-    padding: 0.8rem 0.6rem;
+    padding: 0.9rem 0.7rem;
     overflow-y: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.55rem;
+    background: color-mix(in srgb, var(--fond-2) 55%, transparent);
+    touch-action: pan-y;
+  }
+  .tete-seances {
+    display: flex;
+    align-items: center;
+    padding: 0 0.3rem;
+  }
+  .tete-seances h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 1.25rem;
   }
   .plein {
     width: 100%;
     justify-content: center;
   }
   .aide {
-    margin: 0 0.3rem;
-    font-size: 0.75rem;
+    margin: 0 0.3rem 0.3rem;
+    font-size: 0.8rem;
+    font-style: italic;
   }
   .seances nav {
     display: flex;
@@ -388,19 +469,21 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
-    padding: 0.45rem 0.5rem;
+    padding: 0.5rem 0.55rem;
     border-radius: 6px;
     text-decoration: none;
     color: var(--encre-2);
-    font-size: 0.88rem;
+    font-size: 0.95rem;
   }
   .seances a:hover {
-    background: var(--surface);
+    background: color-mix(in srgb, var(--encre) 6%, transparent);
   }
   .seances a.actif {
-    background: var(--surface);
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
     color: var(--encre);
-    box-shadow: var(--ombre);
+  }
+  .seances a.actif :global(svg) {
+    color: var(--accent);
   }
   .seances .t {
     flex: 1;
@@ -409,10 +492,13 @@
     white-space: nowrap;
   }
   .seances .q {
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     white-space: nowrap;
   }
+
+  /* ─── Chat ─── */
   .chat {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -421,18 +507,21 @@
   .entete {
     display: flex;
     align-items: center;
-    gap: 0.3rem;
-    padding: 0.55rem 1rem;
+    gap: 0.25rem;
+    padding: 0.5rem 1rem;
     border-bottom: 1px solid var(--bord);
+    background: color-mix(in srgb, var(--fond) 70%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    min-height: 3.2rem;
   }
   .titre {
     border: none;
     background: none;
     font-family: var(--police-titre);
-    font-size: 1.1rem;
-    font-weight: 600;
+    font-size: 1.3rem;
     cursor: text;
-    padding: 0.2rem 0.3rem;
+    padding: 0.15rem 0.35rem;
     border-radius: 5px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -440,14 +529,16 @@
     min-width: 0;
   }
   .titre:hover {
-    background: var(--fond-2);
+    background: color-mix(in srgb, var(--encre) 6%, transparent);
   }
   .titre-champ {
     max-width: 420px;
+    flex: 1;
   }
   .entete .on {
     background: var(--accent-doux);
     color: var(--accent-encre);
+    border-color: var(--accent);
   }
   .mobile {
     display: none;
@@ -458,12 +549,17 @@
     gap: 0.7rem;
     padding: 0.4rem 1rem;
     border-bottom: 1px solid var(--bord);
-    font-size: 0.85rem;
-    background: var(--surface-2);
+    font-size: 0.88rem;
+    background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+  }
+  .etape {
+    color: var(--accent-encre);
+    font-weight: 600;
+    white-space: nowrap;
   }
   .progression .barre {
     flex: 0 0 160px;
-    height: 6px;
+    height: 5px;
     background: var(--fond-2);
     border-radius: 3px;
     overflow: hidden;
@@ -471,23 +567,29 @@
   .progression .barre i {
     display: block;
     height: 100%;
-    background: var(--accent);
+    background: linear-gradient(90deg, var(--or), var(--accent));
+    box-shadow: 0 0 8px var(--accent);
     transition: width 0.4s;
   }
   .progression .nom {
     color: var(--encre-2);
+    font-style: italic;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
   }
   .fil {
     flex: 1;
     overflow-y: auto;
-    padding: 1.2rem 1rem 1rem;
+    overscroll-behavior-y: contain;
+    padding: 1.4rem 1rem 1rem;
     display: flex;
     flex-direction: column;
-    gap: 1.1rem;
+    gap: 1.3rem;
   }
+
+  /* ─── Accueil d'une séance vide ─── */
   .accueil {
     margin: auto;
     max-width: 560px;
@@ -496,23 +598,83 @@
     flex-direction: column;
     align-items: center;
     gap: 0.4rem;
+    padding: 1rem 0;
+  }
+  .chandelle {
+    width: 74px;
+    height: 111px;
+    overflow: visible;
+  }
+  .halo {
+    transform-origin: 40px 30px;
+    animation: halo 3.2s ease-in-out infinite alternate;
+  }
+  .flamme {
+    transform-origin: 40px 40px;
+    animation: flamme 1.6s ease-in-out infinite alternate;
+  }
+  .flamme.coeur {
+    animation-duration: 1.1s;
+  }
+  @keyframes flamme {
+    0% { transform: scale(1, 1) skewX(0deg); }
+    30% { transform: scale(0.96, 1.05) skewX(2deg); }
+    60% { transform: scale(1.03, 0.97) skewX(-2deg); }
+    100% { transform: scale(0.98, 1.03) skewX(1deg); }
+  }
+  @keyframes halo {
+    0% { opacity: 0.75; transform: scale(0.95); }
+    100% { opacity: 1; transform: scale(1.05); }
   }
   .accueil h2 {
-    margin: 0.6rem 0 0;
-    font-size: 1.4rem;
+    margin: 0.5rem 0 0;
+    font-size: 1.7rem;
+    text-wrap: balance;
+  }
+  .accueil p {
+    margin: 0;
   }
   .departs {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.45rem;
     justify-content: center;
-    margin: 0.8rem 0;
+    margin: 1rem 0 0.8rem;
   }
+  .departs .bouton {
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+  }
+  .astuce {
+    font-style: italic;
+    max-width: 30rem;
+    text-wrap: balance;
+  }
+
+  /* ─── Bas : QCM et composeur ─── */
   .bas {
+    position: relative;
     padding: 0.5rem 1rem calc(0.8rem + env(safe-area-inset-bottom));
-    max-width: 800px;
+    max-width: 820px;
     width: 100%;
     margin: 0 auto;
+  }
+  .vers-bas {
+    position: absolute;
+    top: -3rem;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    border: 1px solid var(--bord-fort);
+    background: var(--surface);
+    color: var(--encre-2);
+    box-shadow: var(--ombre);
+    font-size: 1.1rem;
+    cursor: pointer;
+    animation: apparait 0.2s;
+    z-index: 2;
   }
   .qcm {
     margin-bottom: 0.5rem;
@@ -523,20 +685,21 @@
   }
   .options {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 0.3rem;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 0.35rem;
   }
   .option {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.55rem;
     align-items: baseline;
     text-align: left;
-    padding: 0.3rem 0.6rem;
+    padding: 0.4rem 0.7rem;
     border: 1px solid var(--bord-fort);
-    border-radius: 9px;
+    border-radius: 10px;
     background: var(--surface);
     cursor: pointer;
-    font-size: 0.9rem;
+    font-size: 0.95rem;
+    line-height: 1.3;
   }
   .option:hover {
     border-color: var(--accent);
@@ -544,56 +707,159 @@
   .option.on {
     background: var(--accent-doux);
     border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent) inset;
   }
   .option strong {
+    font-family: var(--police-titre);
+    font-weight: 400;
+    font-size: 1.15rem;
     color: var(--accent-encre);
   }
   .cote-panneau {
     min-height: 0;
     min-width: 0;
   }
+  .cote-panneau .poignee {
+    display: none;
+  }
+
+  /* ─── Colonne des séances en tiroir (quand elle n'a pas la place) ─── */
+  .seances.ouverte {
+    display: flex !important;
+    position: fixed;
+    z-index: 36;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(330px, 86vw);
+    padding-top: calc(0.9rem + env(safe-area-inset-top));
+    padding-bottom: calc(0.9rem + env(safe-area-inset-bottom));
+    background: var(--fond-2);
+    border-right: 1px solid var(--bord-fort);
+    box-shadow: var(--ombre-forte);
+    animation: glisse-gauche 0.22s ease-out;
+  }
+  .voile-seances {
+    z-index: 35;
+  }
+
   @media (max-width: 1700px) {
     .salle.avec-panneau {
       grid-template-columns: minmax(0, 1fr) minmax(360px, 50%);
     }
-    .salle.avec-panneau .seances {
+    .salle.avec-panneau .seances:not(.ouverte) {
       display: none;
     }
     .salle.avec-panneau .mobile {
       display: inline-flex;
     }
   }
+
+  /* ─── Téléphone ─── */
   @media (max-width: 860px) {
     .salle,
     .salle.avec-panneau {
-      grid-template-columns: 1fr;
-      height: calc(100dvh - 60px - env(safe-area-inset-bottom));
+      grid-template-columns: minmax(0, 1fr);
+      height: calc(var(--vh-visible, 100dvh) - var(--bas-mobile) - env(safe-area-inset-top));
     }
     .mobile {
       display: inline-flex;
     }
-    .seances {
+    .seances:not(.ouverte) {
       display: none;
-      position: fixed;
-      inset: 0 20% 0 0;
-      z-index: 30;
-      background: var(--fond-2);
-      box-shadow: var(--ombre-forte);
     }
-    .seances.ouverte,
-    .salle.avec-panneau .seances.ouverte {
-      display: flex;
+    .seances.ouverte {
+      bottom: var(--bas-mobile);
+      padding-bottom: 0.9rem;
     }
-    .cote-panneau {
-      position: fixed;
-      inset: 0 0 calc(60px + env(safe-area-inset-bottom)) 0;
-      z-index: 35;
+    .entete {
+      padding: 0.3rem 0.4rem 0.3rem 0.3rem;
+      gap: 0.1rem;
+      min-height: 3rem;
+    }
+    .titre {
+      font-size: 1.18rem;
+      flex: 1;
+      text-align: left;
+    }
+    .progression {
+      padding: 0.3rem 0.8rem;
+      gap: 0.5rem;
+      font-size: 0.82rem;
+    }
+    .progression .barre {
+      flex-basis: 64px;
     }
     .fil {
-      padding: 1rem 0.7rem;
+      padding: 1rem 0.8rem 0.8rem;
+      gap: 1.1rem;
+    }
+    .accueil h2 {
+      font-size: 1.45rem;
     }
     .bas {
-      padding: 0.4rem 0.6rem 0.6rem;
+      padding: 0.35rem 0.5rem 0.5rem;
+    }
+    :global(:root[data-saisie]) .bas {
+      padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
+    }
+    /* QCM : une rangée qui défile, pour ne pas écraser la conversation */
+    .options {
+      display: flex;
+      overflow-x: auto;
+      scrollbar-width: none;
+      overscroll-behavior-x: contain;
+      scroll-snap-type: x proximity;
+      margin: 0 -0.5rem;
+      padding: 0 0.5rem 0.1rem;
+    }
+    .options::-webkit-scrollbar {
+      display: none;
+    }
+    .option {
+      flex: 0 0 auto;
+      max-width: 72vw;
+      min-height: 2.6rem;
+      align-items: center;
+      scroll-snap-align: start;
+    }
+    .option span {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .qcm .q {
+      font-size: 0.92rem;
+    }
+    /* Le panneau devient une feuille qui monte du bas ; on la referme en la glissant vers le bas. */
+    .cote-panneau {
+      position: fixed;
+      z-index: 37;
+      left: 0;
+      right: 0;
+      bottom: var(--bas-mobile);
+      top: calc(env(safe-area-inset-top) + 2.2rem);
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-radius: 18px 18px 0 0;
+      border-top: 1px solid var(--bord-fort);
+      box-shadow: var(--ombre-forte);
+      overflow: hidden;
+      animation: monte 0.25s ease-out;
+    }
+    .cote-panneau .poignee {
+      display: block;
+      flex-shrink: 0;
+    }
+    .cote-panneau :global(.panneau) {
+      flex: 1;
+      border-left: none;
+    }
+    .voile-panneau {
+      z-index: 36;
     }
   }
 </style>

@@ -23,7 +23,7 @@ async function appel(methode: 'GET' | 'POST', chemin: string, corps?: unknown) {
   return v;
 }
 
-const texte = (v: unknown) => ({ content: [{ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }] });
+const texte = (v: unknown) => ({ content: [{ type: 'text' as const, text: typeof v === 'string' ? v : JSON.stringify(v) }] });
 const echec = (e: unknown) => ({ content: [{ type: 'text' as const, text: `Erreur : ${(e as Error).message}` }], isError: true });
 const sur =
   <A,>(f: (a: A) => Promise<ReturnType<typeof texte> | { content: unknown[] }>) =>
@@ -35,17 +35,16 @@ const sur =
     }
   };
 
-const serveur = new McpServer({ name: 'atelier', version: '0.1.0' });
+const serveur = new McpServer({ name: 'atelier', version: '0.2.0' });
 
 serveur.registerTool(
   'composants',
   {
     title: 'Composants de simulation',
-    description:
-      "Liste les composants de simulation intégrés de l'Atelier (transformation-2d, fonction, circuit-logique, neurone-lif, hopfield, systeme-dynamique, trace-code), avec leurs paramètres et un exemple. À lire avant simulation_creer en mode composant.",
-    inputSchema: {}
+    description: 'Sans `nom` : la liste des composants intégrés. Avec `nom` : ses paramètres et un exemple, à lire avant simulation_creer.',
+    inputSchema: { nom: z.string().optional() }
   },
-  sur(async () => texte(await appel('GET', '/composants')))
+  sur(async (a) => texte(await appel('GET', `/composants${a.nom ? `?nom=${encodeURIComponent(a.nom)}` : ''}`)))
 );
 
 serveur.registerTool(
@@ -53,31 +52,29 @@ serveur.registerTool(
   {
     title: 'Créer et afficher une simulation',
     description:
-      "Crée une simulation interactive, l'enregistre dans ~/grimoire/simulations/ et l'affiche à côté du chat de Pat. " +
-      "Préfère un composant intégré (fiable) : donne `composant` + `params`. Sinon `html` : un document HTML/JS autonome " +
-      '(canvas/SVG, bibliothèques seulement depuis cdn.jsdelivr.net, cdnjs.cloudflare.com ou unpkg.com, aucun appel réseau), exécuté dans un bac à sable. ' +
-      'Relie-la aux notions du grimoire qu’elle illustre. Une simulation sert à faire PRÉDIRE puis vérifier, pas à montrer la réponse.',
+      'Crée (ou modifie, même `slug`) une simulation, l’enregistre et l’affiche à côté du chat. `composant` + `params` de préférence ; ' +
+      'sinon `html` autonome (aucun réseau ; bibliothèques via cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com).',
     inputSchema: {
-      titre: z.string().describe('Titre court'),
-      description: z.string().optional().describe('Une ou deux phrases : quoi observer, quoi prédire'),
-      composant: z.string().optional().describe('Nom du composant intégré (voir atelier_composants)'),
-      params: z.record(z.string(), z.any()).optional().describe('Paramètres du composant'),
-      html: z.string().optional().describe('Mode HTML libre : document complet ou fragment'),
-      notions: z.array(z.string()).optional().describe('Slugs des notions du grimoire illustrées'),
-      slug: z.string().optional().describe('Pour MODIFIER une simulation existante (même slug)'),
-      afficher: z.boolean().optional().describe('Afficher tout de suite à Pat (défaut : oui)')
+      titre: z.string(),
+      description: z.string().optional().describe('Quoi observer, quoi prédire'),
+      composant: z.string().optional(),
+      params: z.record(z.string(), z.any()).optional(),
+      html: z.string().optional(),
+      notions: z.array(z.string()).optional().describe('Slugs illustrés'),
+      slug: z.string().optional(),
+      afficher: z.boolean().optional().describe('Défaut : oui')
     }
   },
   sur(async (a) => {
     const mode = a.html ? 'html' : 'composant';
     const r = await appel('POST', '/simulations', { ...a, mode });
-    return texte(`Simulation enregistrée (${r.slug})${r.affichee ? ' et affichée à Pat' : ''}. Lien : ${r.url}`);
+    return texte(`Enregistrée : ${r.slug}${r.affichee ? ', affichée' : ''}.`);
   })
 );
 
 serveur.registerTool(
   'simulations_lister',
-  { title: 'Lister les simulations', description: 'Liste les simulations existantes (slug, titre, notions liées).', inputSchema: {} },
+  { title: 'Lister les simulations', description: 'Simulations existantes : slug, titre, notions.', inputSchema: {} },
   sur(async () => texte(await appel('GET', '/simulations')))
 );
 
@@ -85,9 +82,7 @@ serveur.registerTool(
   'afficher',
   {
     title: 'Afficher dans le panneau',
-    description:
-      "Ouvre quelque chose dans le panneau à côté du chat : une notion du grimoire (genre 'notion' + slug), une simulation existante ('simulation' + slug), " +
-      "une séance ('seance' + slug), une pièce du dépôt ('depot' + id), ou un court document Markdown ('markdown' + titre + contenu : carte de leçon, schéma, tableau).",
+    description: 'Ouvre dans le panneau à côté du chat : notion, simulation ou seance (+ slug), depot (+ id), markdown (+ titre, contenu).',
     inputSchema: {
       genre: z.enum(['notion', 'simulation', 'seance', 'depot', 'markdown']),
       slug: z.string().optional(),
@@ -112,13 +107,11 @@ serveur.registerTool(
   'qcm',
   {
     title: 'QCM cliquable',
-    description:
-      "Affiche un QCM cliquable (sondage de prérequis). Pat choisit une option, règle sa confiance et ajoute sa pensée : sa réponse t'arrive dans le chat au format « B · 70% · pensée ». " +
-      "Écris AUSSI la question dans ton message (elle reste lisible dans l'historique). Une question à la fois.",
+    description: 'QCM cliquable ; la réponse arrive sous la forme « B · 70% · pensée ». Écris aussi la question dans ton message.',
     inputSchema: {
       question: z.string(),
-      options: z.array(z.string()).min(2).max(6).describe('Sans les lettres : elles sont ajoutées (A, B, C…)'),
-      je_ne_sais_pas: z.boolean().optional().describe('Ajoute « E. je ne sais pas » (défaut : oui)')
+      options: z.array(z.string()).min(2).max(6).describe('Sans lettres'),
+      je_ne_sais_pas: z.boolean().optional().describe('Défaut : oui')
     }
   },
   sur(async (a) => texte(await appel('POST', '/qcm', a)))
@@ -128,7 +121,7 @@ serveur.registerTool(
   'progression',
   {
     title: 'Progression de la leçon',
-    description: 'Met à jour la barre de progression de la leçon (équivalent visuel de « 📍 3/7 · nom de l’étape »).',
+    description: 'Barre de progression de la leçon (comme « 📍 3/7 · étape »).',
     inputSchema: { etape: z.number().int().min(0), total: z.number().int().min(1), nom: z.string() }
   },
   sur(async (a) => texte(await appel('POST', '/progression', a)))
@@ -138,10 +131,10 @@ serveur.registerTool(
   'depots',
   {
     title: 'Pièces déposées par Pat',
-    description: 'Liste ce que Pat a téléversé (photos de notes, PDF de cours, code) : id, nom, genre, chemin sur le disque, texte extrait, lu ou non.',
+    description: 'Ce que Pat a déposé (photos, PDF, code) : id, nom, genre, chemin, lu.',
     inputSchema: {
-      non_lus: z.boolean().optional().describe('Seulement ce que tu n’as pas encore consulté'),
-      depuis: z.string().optional().describe('Date ISO minimale')
+      non_lus: z.boolean().optional(),
+      depuis: z.string().optional().describe('Date ISO')
     }
   },
   sur(async (a) => {
@@ -156,8 +149,7 @@ serveur.registerTool(
   'depot_lire',
   {
     title: 'Lire une pièce déposée',
-    description:
-      "Lit une pièce du dépôt. Image : te la montre (réduite). PDF : texte extrait page par page (40 000 caractères à la fois, utilise `debut` pour la suite). Code / texte : le contenu. Rappel : jamais faire un travail noté à la place de Pat.",
+    description: 'Lit une pièce du dépôt. Image : te la montre. PDF, code, texte : 12 000 caractères à la fois (`debut` pour la suite ; `grep` sur le .txt si tu cherches un passage).',
     inputSchema: { id: z.string(), debut: z.number().int().min(0).optional() }
   },
   sur(async (a) => {
@@ -171,9 +163,10 @@ serveur.registerTool(
         ]
       };
     }
-    const { texte: t, longueur, ...meta } = info as Record<string, unknown>;
-    const suite = Number(longueur) > (a.debut ?? 0) + 40_000 ? `\n\n[… suite : debut=${(a.debut ?? 0) + 40_000} / ${longueur}]` : '';
-    return texte(`${JSON.stringify({ ...meta, extrait: undefined }, null, 1)}\n\n${t || '(aucun texte extrait)'}${suite}`);
+    const { texte: t, longueur, fin } = info as Record<string, unknown>;
+    const entete = `${info.nom} (${info.genre}${info.pages ? `, ${info.pages} p.` : ''}) · ${info.cheminTexte ?? info.chemin}${info.note ? ` · note de Pat : ${info.note}` : ''}`;
+    const suite = Number(fin) < Number(longueur) ? `\n[… suite : debut=${fin} / ${longueur}]` : '';
+    return texte(`${entete}\n\n${t || '(aucun texte extrait)'}${suite}`);
   })
 );
 
@@ -181,7 +174,7 @@ serveur.registerTool(
   'notifier',
   {
     title: 'Notification',
-    description: "Dépose un message dans la boîte de l'Atelier (message du matin, rappel de forge, revue du dimanche). Court : ≤ 6 lignes.",
+    description: 'Message dans la boîte de l’Atelier (≤ 6 lignes).',
     inputSchema: { titre: z.string(), message: z.string(), niveau: z.enum(['info', 'rappel', 'alerte']).optional() }
   },
   sur(async (a) => texte(await appel('POST', '/notification', a)))
@@ -191,7 +184,7 @@ serveur.registerTool(
   'etat_grimoire',
   {
     title: 'État du grimoire',
-    description: "Résumé calculé du grimoire : nombre de notions par état de forge, notions dues aujourd'hui, liens à réparer. Plus rapide que des grep.",
+    description: 'Résumé du grimoire : états de forge, notions dues, liens à réparer. Moins cher que des grep.',
     inputSchema: {}
   },
   sur(async () => texte(await appel('GET', '/etat')))

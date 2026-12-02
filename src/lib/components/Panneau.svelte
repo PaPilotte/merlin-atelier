@@ -88,7 +88,7 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    background: var(--surface);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
     border-left: 1px solid var(--bord);
   }
   .onglets-p {
@@ -117,18 +117,47 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .onglets-p {
+    scrollbar-width: none;
+  }
   .onglets-p button.actif {
     background: var(--accent-doux);
     color: var(--accent-encre);
   }
+  .onglets-p .fermer {
+    position: sticky;
+    right: 0;
+    flex-shrink: 0;
+    background: var(--surface);
+    color: var(--encre-2);
+  }
   .contenu {
     flex: 1;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 1rem 1.1rem 2rem;
   }
   h2 {
     margin: 0 0 0.5rem;
-    font-size: 1.1rem;
+    font-size: 1.3rem;
+  }
+  @media (pointer: coarse) {
+    .onglets-p button {
+      min-height: 2.4rem;
+      font-size: 0.9rem;
+    }
+    .onglets-p .fermer {
+      min-width: 2.6rem;
+      justify-content: center;
+    }
+  }
+  @media (max-width: 860px) {
+    .contenu {
+      padding: 0.8rem 0.9rem calc(1.5rem + env(safe-area-inset-bottom));
+    }
+    .pdf {
+      height: 65dvh;
+    }
   }
   .image {
     max-width: 100%;

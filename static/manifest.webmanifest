@@ -3,8 +3,8 @@
   "short_name": "Atelier",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#12141c",
-  "theme_color": "#12141c",
+  "background_color": "#12100c",
+  "theme_color": "#12100c",
   "lang": "fr",
-  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

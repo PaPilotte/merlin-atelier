@@ -105,7 +105,7 @@ caractères selon les limites Hermes. Une copie de chaque ancienne version est g
 **Skills** : les skills du profil, éditables, et les « Idées pour mes skills » que Merlin note.
 
 **Partout** : recherche plein texte `Ctrl K` (notions, séances, PDF déposés, fichiers), mises à jour en
-direct quand Merlin écrit, thème clair/sombre, interface mobile avec onglets du bas, installable comme une app.
+direct quand Merlin écrit, thème « chandelle » (sombre) ou « parchemin » (clair), interface mobile avec onglets du bas, feuilles qu'on glisse pour fermer et geste « retour » qui referme panneaux et tiroirs, installable comme une app.
 
 ## Installation (≈ 20 minutes)
 

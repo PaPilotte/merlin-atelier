@@ -6,6 +6,7 @@
   import Markdown from '#lib/components/Markdown.svelte';
   import { api, dateRelative } from '#lib/client/api.ts';
   import type { Notion } from '#lib/shared/types.ts';
+  import { glisserPourFermer } from '#lib/client/gestes.ts';
 
   let { data } = $props();
   let graphe = $state<Graphe>();
@@ -16,6 +17,7 @@
   let fantomes = $state(true);
   let hierarchique = $state(true);
   let recherche = $state('');
+  let feuille = $state<HTMLElement>();
 
   const etats = ['neuve', 'fragile', 'solide', 'maîtrisée'];
   const basculer = (s: Set<string>, v: string) => {
@@ -74,7 +76,7 @@
 <div class="zone">
   <div class="outils">
     <div class="cherche">
-      <input class="champ" placeholder="Trouver une notion…" bind:value={recherche} aria-label="Trouver une notion dans le graphe" />
+      <input class="champ" type="search" placeholder="Trouver une notion…" bind:value={recherche} aria-label="Trouver une notion dans le graphe" enterkeyhint="search" />
       {#if resultats.length}
         <ul class="carte">
           {#each resultats as r}
@@ -95,8 +97,8 @@
       <button class="puce" class:on={duesSeules} onclick={() => (duesSeules = !duesSeules)}>À forger</button>
       <button class="puce" class:on={fantomes} onclick={() => (fantomes = !fantomes)} title="Notions mentionnées mais sans note">Fantômes</button>
       <button class="puce" class:on={hierarchique} onclick={() => (hierarchique = !hierarchique)} title="Prérequis en haut, conséquences en bas">Hiérarchique</button>
-      <button class="bouton petit discret" onclick={() => graphe?.centrer()} title="Recentrer"><Icone nom="agrandir" taille={15} /></button>
     </div>
+    <button class="bouton petit discret recentrer" onclick={() => graphe?.centrer()} title="Recentrer" aria-label="Recentrer le graphe"><Icone nom="agrandir" taille={16} /></button>
   </div>
 
   <div class="corps">
@@ -110,14 +112,16 @@
           <span><i class="jonction">⊕</i> ensemble, impliquent</span>
           <span><i class="due"></i> à forger</span>
           <span><i class="piege"></i> piège vu</span>
-          <span class="aide">double-clic : ouvrir</span>
+          <span class="aide souris">double-clic : ouvrir</span>
+          <span class="aide doigt">double-toucher : ouvrir</span>
         </div>
       {/if}
     </div>
 
     {#if selection && detail}
       {@const n = detail.notion}
-      <aside class="panneau carte">
+      <aside class="panneau carte" bind:this={feuille}>
+        <span class="poignee" aria-hidden="true" use:glisserPourFermer={{ sens: 'bas', fermer: () => (selection = null), feuille: () => feuille }}></span>
         <div class="ligne">
           <span class="etiquette forge forge-{n.forge}">{n.forge}</span>
           <span class="etiquette">{n.cours}</span>
@@ -197,6 +201,23 @@
   .cherche {
     position: relative;
     width: 240px;
+  }
+  .recentrer {
+    margin-left: auto;
+  }
+  .poignee {
+    display: none;
+  }
+  .aide.doigt {
+    display: none;
+  }
+  @media (hover: none) {
+    .aide.souris {
+      display: none;
+    }
+    .aide.doigt {
+      display: inline;
+    }
   }
   .cherche .champ {
     padding: 0.35em 0.6em;
@@ -281,8 +302,9 @@
     flex-wrap: wrap;
     pointer-events: none;
     background: color-mix(in srgb, var(--fond) 80%, transparent);
-    padding: 0.25rem 0.5rem;
+    padding: 0.25rem 0.6rem;
     border-radius: 6px;
+    border: 1px solid var(--bord);
   }
   .legende i {
     font-style: normal;
@@ -384,20 +406,62 @@
     margin-top: 1rem;
   }
   @media (max-width: 860px) {
-    .panneau {
-      position: absolute;
-      inset: auto 0 0 0;
-      width: auto;
-      max-height: 60%;
-      margin: 0.5rem;
-      z-index: 4;
-      box-shadow: var(--ombre-forte);
+    .outils {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.5rem;
+      padding: 0.5rem 0.75rem;
     }
     .cherche {
       width: 100%;
     }
-    .legende .aide {
+    /* Les filtres tiennent sur une rangée qui défile, au lieu de manger la moitié de l'écran */
+    .puces {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      overscroll-behavior-x: contain;
+      margin: 0 -0.75rem;
+      padding: 0 0.75rem 0.1rem;
+    }
+    .puces::-webkit-scrollbar {
       display: none;
+    }
+    .puce {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .legende {
+      left: 0.5rem;
+      right: 0.5rem;
+      bottom: 0.5rem;
+      gap: 0.4rem 0.8rem;
+      font-size: 0.78rem;
+    }
+    .panneau {
+      position: absolute;
+      inset: auto 0 0 0;
+      width: auto;
+      max-height: 62%;
+      margin: 0;
+      padding-top: 0;
+      z-index: 4;
+      border-radius: 18px 18px 0 0;
+      border-bottom: none;
+      box-shadow: var(--ombre-forte);
+      overscroll-behavior: contain;
+      animation: monte 0.22s ease-out;
+    }
+    .poignee {
+      display: block;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      margin: 0 -1.1rem 0.2rem;
+      width: calc(100% + 2.2rem);
+      background: var(--surface);
     }
   }
 </style>

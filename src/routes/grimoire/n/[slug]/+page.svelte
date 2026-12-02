@@ -134,14 +134,15 @@
     flex-wrap: wrap;
   }
   .principal :global(.notion-corps h1) {
-    font-size: 1.55rem;
+    font-size: 1.75rem;
     margin-top: 0;
   }
   .principal :global(.notion-corps h2) {
     font-family: var(--police);
-    font-size: 0.8rem;
+    font-size: 0.76rem;
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.14em;
     color: var(--encre-3);
     margin-top: 1.6em;
   }
@@ -157,9 +158,10 @@
   }
   .bloc h3 {
     font-family: var(--police);
-    font-size: 0.78rem;
+    font-size: 0.74rem;
+    font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.14em;
     color: var(--encre-3);
   }
   .echelle {
@@ -229,13 +231,21 @@
   }
   @media (max-width: 960px) {
     .colonnes {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .cote {
       position: static;
     }
     .page {
-      padding: 1rem;
+      padding: 0.8rem 0.75rem 2rem;
+    }
+    .principal {
+      padding: 1rem 1rem 1.2rem;
+    }
+    .fil {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   }
 </style>

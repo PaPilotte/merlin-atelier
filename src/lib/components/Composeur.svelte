@@ -51,7 +51,8 @@
   function ajuster() {
     if (!zone) return;
     zone.style.height = 'auto';
-    zone.style.height = Math.min(zone.scrollHeight, 280) + 'px';
+    const max = window.innerWidth <= 860 ? Math.max(120, window.innerHeight * 0.3) : 280;
+    zone.style.height = Math.min(zone.scrollHeight, max) + 'px';
   }
 
   const pret = $derived(!enCours && televersement === 0 && (texte.trim() || pieces.length || (epreuve && lettre)));
@@ -161,11 +162,17 @@
 >
   {#if epreuve}
     <div class="pensee">
-      <div class="reponse" role="radiogroup" aria-label="Réponse">
-        {#each lettres as l}
-          <button class="lettre" class:on={lettre === l} role="radio" aria-checked={lettre === l} onclick={() => (lettre = lettre === l ? '' : l)}>{l}</button>
-        {/each}
-      </div>
+      {#if qcm}
+        <span class="choisie" class:attend={!lettre}>
+          {#if lettre}Réponse <strong>{lettre}</strong>{:else}Choisis une réponse ci-dessus{/if}
+        </span>
+      {:else}
+        <div class="reponse" role="radiogroup" aria-label="Réponse">
+          {#each lettres as l}
+            <button class="lettre" class:on={lettre === l} role="radio" aria-checked={lettre === l} onclick={() => (lettre = lettre === l ? '' : l)}>{l}</button>
+          {/each}
+        </div>
+      {/if}
       <label class="confiance">
         <span>Confiance</span>
         <input type="range" min="0" max="100" step="10" bind:value={confiance} style="--p:{confiance}%" />
@@ -195,25 +202,26 @@
       onkeydown={clavier}
       onpaste={coller}
       rows="1"
-      placeholder={epreuve ? 'Ta pensée brute, en vrac (même incomplète)…' : 'Écris à Merlin… (glisse ou colle une photo de tes notes)'}
+      placeholder={epreuve ? 'Ta pensée brute, en vrac (même incomplète)…' : tactile ? 'Écris à Merlin…' : 'Écris à Merlin… (glisse ou colle une photo de tes notes)'}
+      enterkeyhint={tactile ? 'enter' : 'send'}
       aria-label="Message"
     ></textarea>
   </div>
 
   <div class="outils">
-    <button class="bouton discret petit" onclick={() => fichierInput.click()} title="Joindre une photo, un PDF, du code"><Icone nom="trombone" taille={17} /></button>
+    <button class="bouton discret petit" onclick={() => fichierInput.click()} title="Joindre une photo, un PDF, du code" aria-label="Joindre un fichier"><Icone nom="trombone" taille={19} /></button>
     <input bind:this={fichierInput} type="file" multiple hidden accept="image/*,.pdf,.py,.c,.h,.cpp,.hpp,.java,.js,.ts,.vhd,.vhdl,.v,.sv,.asm,.s,.txt,.md,.csv,.json,.ipynb,.kicad_sch" onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) televerser(f); (e.target as HTMLInputElement).value = ''; }} />
     {#if dicteeDispo}
-      <button class="bouton discret petit" class:rec={dictee} onclick={basculerDictee} title="Dicter (fr-CA)"><Icone nom="micro" taille={17} /></button>
+      <button class="bouton discret petit" class:rec={dictee} onclick={basculerDictee} title="Dicter (fr-CA)" aria-label={dictee ? 'Arrêter la dictée' : 'Dicter'} aria-pressed={dictee}><Icone nom="micro" taille={19} /></button>
     {/if}
-    <button class="bouton petit" class:epreuve-on={epreuve} onclick={() => (epreuve = !epreuve)} title="Répondre à une épreuve : réponse · confiance · pensée">
+    <button class="bouton petit" class:epreuve-on={epreuve} onclick={() => (epreuve = !epreuve)} aria-pressed={epreuve} title="Répondre à une épreuve : réponse · confiance · pensée">
       <Icone nom="eclair" taille={15} /> Épreuve
     </button>
     <span class="espace"></span>
     {#if enCours}
-      <button class="bouton petit" onclick={onstop}><Icone nom="stop" taille={15} /> Arrêter</button>
+      <button class="bouton petit arreter" onclick={onstop}><Icone nom="stop" taille={15} /> <span class="lib">Arrêter</span></button>
     {:else}
-      <button class="bouton principal petit" disabled={!pret} onclick={envoyer} title={tactile ? 'Envoyer' : 'Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne'}><Icone nom="envoyer" taille={15} /> Envoyer</button>
+      <button class="bouton principal petit envoyer" disabled={!pret} onclick={envoyer} aria-label="Envoyer" title={tactile ? 'Envoyer' : 'Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne'}><Icone nom="envoyer" taille={16} /> <span class="lib">Envoyer</span></button>
     {/if}
   </div>
 </div>
@@ -221,14 +229,15 @@
 <style>
   .composeur {
     border: 1px solid var(--bord-fort);
-    border-radius: 14px;
+    border-radius: 16px;
     background: var(--surface);
-    box-shadow: var(--ombre);
-    padding: 0.5rem 0.6rem 0.4rem;
-    transition: border-color 0.15s;
+    box-shadow: inset 0 1px 0 var(--liseré), var(--ombre);
+    padding: 0.5rem 0.6rem 0.45rem;
+    transition: border-color 0.2s, box-shadow 0.2s;
   }
   .composeur:focus-within {
-    border-color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 70%, var(--bord-fort));
+    box-shadow: inset 0 1px 0 var(--liseré), 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent), 0 4px 24px color-mix(in srgb, var(--accent) 12%, transparent);
   }
   .composeur.survol {
     border-style: dashed;
@@ -238,42 +247,65 @@
   .pensee {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 0.6rem 1rem;
     flex-wrap: wrap;
-    padding: 0.2rem 0.2rem 0.5rem;
-    border-bottom: 1px dashed var(--bord);
+    padding: 0.15rem 0.2rem 0.5rem;
+    border-bottom: 1px dashed var(--bord-fort);
     margin-bottom: 0.4rem;
   }
   .reponse {
     display: flex;
-    gap: 0.25rem;
+    gap: 0.3rem;
   }
   .lettre {
-    width: 2.1rem;
-    height: 2.1rem;
+    width: 2.3rem;
+    height: 2.3rem;
     border-radius: 8px;
     border: 1px solid var(--bord-fort);
     background: var(--surface-2);
-    font-weight: 700;
+    font-family: var(--police-titre);
+    font-size: 1.15rem;
     cursor: pointer;
   }
   .lettre.on {
     background: var(--accent);
     color: var(--sur-accent);
     border-color: var(--accent);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .choisie {
+    font-size: 0.92rem;
+    color: var(--encre-2);
+  }
+  .choisie strong {
+    display: inline-grid;
+    place-items: center;
+    width: 1.8rem;
+    height: 1.8rem;
+    margin-left: 0.2rem;
+    border-radius: 7px;
+    background: var(--accent);
+    color: var(--sur-accent);
+    font-family: var(--police-titre);
+    font-weight: 400;
+    font-size: 1.1rem;
+  }
+  .choisie.attend {
+    font-style: italic;
+    color: var(--encre-3);
   }
   .confiance {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     flex: 1;
-    min-width: 220px;
-    font-size: 0.85rem;
+    min-width: 200px;
+    font-size: 0.9rem;
     color: var(--encre-2);
   }
   .confiance input {
     flex: 1;
-    accent-color: var(--accent);
+    min-width: 0;
   }
   .confiance strong {
     width: 3rem;
@@ -294,7 +326,7 @@
     border: 1px solid var(--bord);
     border-radius: 8px;
     background: var(--surface-2);
-    font-size: 0.82rem;
+    font-size: 0.85rem;
     max-width: 240px;
   }
   .piece img {
@@ -312,25 +344,28 @@
     border: none;
     background: none;
     cursor: pointer;
-    font-size: 1rem;
+    font-size: 1.1rem;
     color: var(--encre-3);
-    padding: 0 0.2rem;
+    padding: 0 0.3rem;
+    min-width: 1.6rem;
+    min-height: 1.6rem;
   }
   textarea {
+    display: block;
     width: 100%;
     border: none;
     background: transparent;
     resize: none;
     outline: none;
-    font-size: 1rem;
+    font-size: 1.05rem;
     line-height: 1.5;
-    padding: 0.3rem 0.3rem;
+    padding: 0.3rem 0.35rem;
     max-height: 280px;
   }
   .outils {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.2rem;
   }
   .epreuve-on {
     background: var(--accent-doux);
@@ -344,6 +379,45 @@
   @keyframes pulse {
     50% {
       opacity: 0.4;
+    }
+  }
+  @media (max-width: 860px) {
+    .composeur {
+      padding: 0.35rem 0.45rem 0.35rem;
+      border-radius: 14px;
+    }
+    textarea {
+      max-height: 30vh;
+      max-height: 30dvh;
+    }
+    .pensee {
+      gap: 0.4rem 0.8rem;
+      padding-bottom: 0.4rem;
+    }
+    .lettre {
+      width: 2.5rem;
+      height: 2.5rem;
+    }
+    .confiance {
+      min-width: 0;
+      flex-basis: 100%;
+    }
+    .reponse + .confiance {
+      flex-basis: auto;
+      min-width: 12rem;
+    }
+    /* Bouton d'envoi rond, à portée de pouce */
+    .envoyer .lib,
+    .arreter .lib {
+      display: none;
+    }
+    .envoyer,
+    .arreter {
+      width: 2.6rem;
+      height: 2.6rem;
+      border-radius: 50%;
+      padding: 0;
+      justify-content: center;
     }
   }
 </style>

@@ -90,18 +90,23 @@
 <style>
   .message {
     display: flex;
-    gap: 0.7rem;
-    max-width: 760px;
+    gap: 0.75rem;
+    max-width: 780px;
     margin: 0 auto;
     width: 100%;
   }
   .message.user {
     justify-content: flex-end;
   }
+  .avatar {
+    flex-shrink: 0;
+  }
   .avatar img {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
+    display: block;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    box-shadow: 0 0 0 1px var(--bord-fort), 0 2px 12px color-mix(in srgb, var(--accent) 25%, transparent);
   }
   .bulle {
     position: relative;
@@ -110,14 +115,18 @@
   }
   .assistant .bulle {
     flex: 1;
-    padding-top: 0.25rem;
+    padding-top: 0.2rem;
+    font-size: 1.06rem;
+    line-height: 1.6;
   }
   .user .bulle {
-    background: var(--accent-doux);
+    background: color-mix(in srgb, var(--accent-doux) 85%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
     color: var(--encre);
-    padding: 0.55rem 0.85rem;
-    border-radius: 14px 14px 4px 14px;
+    padding: 0.55rem 0.9rem;
+    border-radius: 16px 16px 4px 16px;
     max-width: 85%;
+    box-shadow: var(--ombre);
   }
   .texte-user {
     margin: 0;
@@ -155,7 +164,9 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    font-size: 0.8rem;
+    font-size: 0.84rem;
+    font-style: italic;
+    min-height: 1.9rem;
     color: var(--encre-2);
     background: var(--fond-2);
     border: 1px solid var(--bord);
@@ -200,14 +211,16 @@
     gap: 0.5rem;
   }
   .pensee .lettre {
-    width: 1.9rem;
+    min-width: 1.9rem;
     height: 1.9rem;
+    padding: 0 0.4rem;
     border-radius: 7px;
     background: var(--accent);
     color: var(--sur-accent);
     display: grid;
     place-items: center;
-    font-weight: 700;
+    font-family: var(--police-titre);
+    font-size: 1.15rem;
   }
   .conf {
     display: inline-flex;
@@ -251,11 +264,35 @@
   .message:hover .heure {
     opacity: 1;
   }
+  /* Pas de survol au doigt : l'heure reste visible, discrètement. */
+  @media (hover: none) {
+    .heure {
+      opacity: 0.7;
+    }
+  }
+  @media (max-width: 860px) {
+    .message {
+      gap: 0.55rem;
+    }
+    .avatar img {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+    }
+    .assistant .bulle {
+      font-size: 1.03rem;
+    }
+    .user .bulle {
+      max-width: 90%;
+    }
+  }
   .curseur {
     display: inline-block;
-    width: 0.5em;
+    width: 0.45em;
     height: 1em;
+    border-radius: 1px;
     background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
     vertical-align: -0.15em;
     animation: clign 1s steps(2) infinite;
   }
@@ -273,7 +310,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--encre-3);
+    background: var(--accent);
     animation: saute 1.2s infinite;
   }
   .attente span:nth-child(2) {

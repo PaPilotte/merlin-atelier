@@ -63,6 +63,19 @@
     flex-wrap: wrap;
     margin: 1rem 0;
   }
+  @media (max-width: 640px) {
+    .puces {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin: 0.8rem -0.75rem;
+      padding: 0 0.75rem;
+    }
+    .puce {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+  }
   .puce {
     padding: 0.2em 0.7em;
     border-radius: 999px;
@@ -79,7 +92,7 @@
   }
   .grille {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
     gap: 0.8rem;
   }
   .sim {

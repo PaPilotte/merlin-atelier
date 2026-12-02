@@ -1,116 +1,144 @@
-/* L'Atelier de Merlin — parchemin le jour, nuit de Brocéliande le soir. */
+/* L'Atelier de Merlin — la tour du sorcier.
+   Le jour : parchemin et encre rubriquée. La nuit : bois sombre, laiton et lueur de chandelle. */
+@import '@fontsource/im-fell-english/latin-400.css';
+@import '@fontsource/im-fell-english/latin-400-italic.css';
+@import '@fontsource-variable/alegreya/wght.css';
+@import '@fontsource-variable/alegreya/wght-italic.css';
+
 :root {
-  --fond: #f6f1e7;
-  --fond-2: #efe8da;
-  --surface: #fffcf6;
-  --surface-2: #f8f3ea;
-  --bord: #e2d8c5;
-  --bord-fort: #cbbd9f;
-  --encre: #231f1a;
-  --encre-2: #5b5245;
-  --encre-3: #8a7f6e;
-  --accent: #5b4bc4;
-  --accent-doux: #ebe7fb;
-  --accent-encre: #3d2f9e;
-  --sur-accent: #ffffff;
-  --or: #b07d12;
-  --or-doux: #fbf0d4;
-  --danger: #b3372b;
-  --danger-doux: #fbe6e3;
-  --ok: #2f7a4f;
+  /* Parchemin à la lumière du jour */
+  --fond: #ede1c6;
+  --fond-2: #e4d5b4;
+  --surface: #f7eedb;
+  --surface-2: #efe3c6;
+  --bord: #d5c19a;
+  --bord-fort: #b9a27a;
+  --encre: #2b2118;
+  --encre-2: #5c4a36;
+  --encre-3: #8a7456;
+  --accent: #8e2c21; /* encre rubriquée, rouge des lettrines */
+  --accent-doux: #f0d8c4;
+  --accent-encre: #7d2419;
+  --sur-accent: #fbf2df;
+  --or: #9c6f17;
+  --or-doux: #f3e2b6;
+  --sceau: #9b2d22; /* cire à cacheter */
+  --danger: #a3301f;
+  --danger-doux: #f4d6cb;
+  --ok: #3f6b26;
 
   /* états de forge */
-  --f-neuve: #6b7fa3;
-  --f-neuve-doux: #e5eaf4;
-  --f-fragile: #c4622d;
-  --f-fragile-doux: #fbe8dc;
-  --f-solide: #2f8a5b;
-  --f-solide-doux: #def3e7;
-  --f-maitrisee: #8a5cc4;
-  --f-maitrisee-doux: #efe5fb;
-  --f-fantome: #b5ab99;
+  --f-neuve: #5d6c80;
+  --f-neuve-doux: #dfe0dc;
+  --f-fragile: #b5561f;
+  --f-fragile-doux: #f3dcc3;
+  --f-solide: #4c7526;
+  --f-solide-doux: #dde5c3;
+  --f-maitrisee: #75488f;
+  --f-maitrisee-doux: #e8d9e6;
+  --f-fantome: #ab9877;
 
-  --code-fond: #2a2622;
-  --code-encre: #f3ece0;
+  --code-fond: #2a2118;
+  --code-encre: #f1e4c8;
 
-  --ombre: 0 1px 2px rgb(60 40 10 / 0.06), 0 4px 16px rgb(60 40 10 / 0.06);
-  --ombre-forte: 0 8px 40px rgb(30 20 5 / 0.18);
+  --lueur: rgb(214 140 40 / 0.16); /* halo de chandelle */
+  --vignette: rgb(90 60 20 / 0.18);
+  --grain: 0.22;
+  --liseré: rgb(255 250 235 / 0.7);
+  --ombre: 0 1px 2px rgb(70 45 10 / 0.08), 0 6px 18px rgb(70 45 10 / 0.08);
+  --ombre-forte: 0 12px 44px rgb(40 25 5 / 0.28);
+  --voile: rgb(40 28 12 / 0.4);
+
   --r: 10px;
   --r-petit: 6px;
-  --police: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --police-titre: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --police: 'Alegreya Variable', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --police-titre: 'IM Fell English', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   --police-mono: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+  --onglets-h: 58px; /* hauteur de la barre d'onglets mobile (hors zone sûre) */
   color-scheme: light;
 }
 
+/* La tour, la nuit, à la chandelle */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --fond: #12141c;
-    --fond-2: #181b26;
-    --surface: #1c1f2b;
-    --surface-2: #232736;
-    --bord: #2e3345;
-    --bord-fort: #424964;
-    --encre: #ece8f4;
-    --encre-2: #b4b0c4;
-    --encre-3: #7f7c93;
-    --accent: #9d8ff0;
-    --accent-doux: #2a2650;
-    --accent-encre: #c7befa;
-    --sur-accent: #14111f;
-    --or: #f0c674;
-    --or-doux: #3a3020;
-    --danger: #f08a7e;
-    --danger-doux: #3b2224;
-    --ok: #6fd39a;
-    --f-neuve: #8fa3c8;
-    --f-neuve-doux: #252c3e;
-    --f-fragile: #f0915a;
-    --f-fragile-doux: #3a2820;
-    --f-solide: #5fd08f;
-    --f-solide-doux: #1f3529;
-    --f-maitrisee: #c09af5;
-    --f-maitrisee-doux: #30254a;
-    --f-fantome: #5b5f73;
-    --code-fond: #0d0f15;
-    --code-encre: #e6e3ee;
-    --ombre: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
-    --ombre-forte: 0 8px 40px rgb(0 0 0 / 0.5);
+    --fond: #12100c;
+    --fond-2: #191610;
+    --surface: #1e1a13;
+    --surface-2: #262118;
+    --bord: #352d20;
+    --bord-fort: #4d412d;
+    --encre: #ecdfc2;
+    --encre-2: #c0ad8a;
+    --encre-3: #8a7a5f;
+    --accent: #d9a04a; /* flamme */
+    --accent-doux: #35281a;
+    --accent-encre: #efc479;
+    --sur-accent: #1b1208;
+    --or: #e2bb63;
+    --or-doux: #382c17;
+    --sceau: #b8392b;
+    --danger: #e98a72;
+    --danger-doux: #3b211b;
+    --ok: #9cc472;
+    --f-neuve: #9aa6b4;
+    --f-neuve-doux: #252a2e;
+    --f-fragile: #e8834a;
+    --f-fragile-doux: #3a2517;
+    --f-solide: #94c06a;
+    --f-solide-doux: #232c18;
+    --f-maitrisee: #bf98da;
+    --f-maitrisee-doux: #2f2336;
+    --f-fantome: #5f5442;
+    --code-fond: #0c0a07;
+    --code-encre: #eadcbd;
+    --lueur: rgb(230 150 60 / 0.13);
+    --vignette: rgb(0 0 0 / 0.55);
+    --grain: 0.12;
+    --liseré: rgb(255 220 160 / 0.05);
+    --ombre: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.3);
+    --ombre-forte: 0 14px 48px rgb(0 0 0 / 0.6);
+    --voile: rgb(5 4 2 / 0.6);
     color-scheme: dark;
   }
 }
 :root[data-theme='dark'] {
-  --fond: #12141c;
-  --fond-2: #181b26;
-  --surface: #1c1f2b;
-  --surface-2: #232736;
-  --bord: #2e3345;
-  --bord-fort: #424964;
-  --encre: #ece8f4;
-  --encre-2: #b4b0c4;
-  --encre-3: #7f7c93;
-  --accent: #9d8ff0;
-  --accent-doux: #2a2650;
-  --accent-encre: #c7befa;
-  --sur-accent: #14111f;
-  --or: #f0c674;
-  --or-doux: #3a3020;
-  --danger: #f08a7e;
-  --danger-doux: #3b2224;
-  --ok: #6fd39a;
-  --f-neuve: #8fa3c8;
-  --f-neuve-doux: #252c3e;
-  --f-fragile: #f0915a;
-  --f-fragile-doux: #3a2820;
-  --f-solide: #5fd08f;
-  --f-solide-doux: #1f3529;
-  --f-maitrisee: #c09af5;
-  --f-maitrisee-doux: #30254a;
-  --f-fantome: #5b5f73;
-  --code-fond: #0d0f15;
-  --code-encre: #e6e3ee;
-  --ombre: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
-  --ombre-forte: 0 8px 40px rgb(0 0 0 / 0.5);
+  --fond: #12100c;
+  --fond-2: #191610;
+  --surface: #1e1a13;
+  --surface-2: #262118;
+  --bord: #352d20;
+  --bord-fort: #4d412d;
+  --encre: #ecdfc2;
+  --encre-2: #c0ad8a;
+  --encre-3: #8a7a5f;
+  --accent: #d9a04a;
+  --accent-doux: #35281a;
+  --accent-encre: #efc479;
+  --sur-accent: #1b1208;
+  --or: #e2bb63;
+  --or-doux: #382c17;
+  --sceau: #b8392b;
+  --danger: #e98a72;
+  --danger-doux: #3b211b;
+  --ok: #9cc472;
+  --f-neuve: #9aa6b4;
+  --f-neuve-doux: #252a2e;
+  --f-fragile: #e8834a;
+  --f-fragile-doux: #3a2517;
+  --f-solide: #94c06a;
+  --f-solide-doux: #232c18;
+  --f-maitrisee: #bf98da;
+  --f-maitrisee-doux: #2f2336;
+  --f-fantome: #5f5442;
+  --code-fond: #0c0a07;
+  --code-encre: #eadcbd;
+  --lueur: rgb(230 150 60 / 0.13);
+  --vignette: rgb(0 0 0 / 0.55);
+  --grain: 0.12;
+  --liseré: rgb(255 220 160 / 0.05);
+  --ombre: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.3);
+  --ombre-forte: 0 14px 48px rgb(0 0 0 / 0.6);
+  --voile: rgb(5 4 2 / 0.6);
   color-scheme: dark;
 }
 
@@ -124,13 +152,57 @@ body {
   margin: 0;
   height: 100%;
 }
+html {
+  background: var(--fond);
+  scrollbar-color: var(--bord-fort) transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 body {
   background: var(--fond);
   color: var(--encre);
-  font: 15px/1.55 var(--police);
+  font: 16px/1.55 var(--police);
+  font-variant-numeric: lining-nums;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overscroll-behavior-y: none;
 }
+/* Ambiance : halo de chandelle qui vacille doucement, vignette et grain du papier. */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+body::before {
+  background:
+    radial-gradient(ellipse 60% 45% at 88% -8%, var(--lueur), transparent 70%),
+    radial-gradient(ellipse 45% 35% at 0% 105%, color-mix(in srgb, var(--lueur) 55%, transparent), transparent 70%),
+    radial-gradient(ellipse 120% 90% at 50% 40%, transparent 55%, var(--vignette));
+  animation: vacille 7s ease-in-out infinite alternate;
+}
+body::after {
+  opacity: var(--grain);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .33 0 0 0 0 .18 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: multiply;
+}
+:root[data-theme='dark'] body::after {
+  mix-blend-mode: screen;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) body::after {
+    mix-blend-mode: screen;
+  }
+}
+@keyframes vacille {
+  0% { opacity: 0.85; }
+  35% { opacity: 1; }
+  55% { opacity: 0.9; }
+  100% { opacity: 0.97; }
+}
+
 a {
   color: var(--accent-encre);
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
@@ -140,19 +212,28 @@ h1,
 h2,
 h3 {
   font-family: var(--police-titre);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.2;
   margin: 0 0 0.5em;
 }
 h1 {
-  font-size: 1.7rem;
+  font-size: 1.9rem;
 }
 h2 {
-  font-size: 1.25rem;
+  font-size: 1.35rem;
 }
 h3 {
-  font-size: 1.05rem;
+  font-size: 1.1rem;
+}
+/* Petits intertitres façon titre courant de vieux livre */
+.rubrique {
+  font-family: var(--police);
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--encre-3);
 }
 button,
 input,
@@ -161,20 +242,30 @@ textarea {
   font: inherit;
   color: inherit;
 }
+button,
+a,
+summary,
+[role='button'] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 ::selection {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+* {
+  scrollbar-width: thin;
 }
 
 /* ─── Composants de base ─────────────────────────────────────────────── */
 .carte {
-  background: var(--surface);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 94%, var(--accent) 6%) 0, var(--surface) 3.5rem);
   border: 1px solid var(--bord);
   border-radius: var(--r);
-  box-shadow: var(--ombre);
+  box-shadow: inset 0 1px 0 var(--liseré), var(--ombre);
 }
 .bouton {
   display: inline-flex;
@@ -187,60 +278,75 @@ textarea {
   cursor: pointer;
   text-decoration: none;
   color: var(--encre);
-  font-size: 0.92rem;
+  font-size: 0.95rem;
+  font-weight: 500;
   line-height: 1.3;
   white-space: nowrap;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.2s, filter 0.15s;
 }
 .bouton:hover {
   background: var(--surface-2);
   border-color: var(--encre-3);
 }
 .bouton.principal {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, white 12%), var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 80%, black 20%);
   color: var(--sur-accent);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.15) inset, 0 2px 10px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 .bouton.principal:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.07);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.15) inset, 0 3px 16px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .bouton.discret {
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
 }
 .bouton.discret:hover {
-  background: var(--fond-2);
+  background: color-mix(in srgb, var(--encre) 7%, transparent);
 }
 .bouton.danger {
   color: var(--danger);
 }
 .bouton:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
+  filter: none;
 }
 .bouton.petit {
   padding: 0.25em 0.6em;
-  font-size: 0.85rem;
+  font-size: 0.88rem;
 }
 .champ {
   width: 100%;
   padding: 0.5em 0.7em;
   border-radius: var(--r-petit);
   border: 1px solid var(--bord-fort);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 70%, var(--fond));
+}
+.champ::placeholder,
+textarea::placeholder {
+  color: var(--encre-3);
+  font-style: italic;
 }
 .champ:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
 }
+input[type='range'],
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--accent);
+}
 .etiquette {
   display: inline-flex;
   align-items: center;
   gap: 0.3em;
-  padding: 0.1em 0.55em;
+  padding: 0.08em 0.55em;
   border-radius: 999px;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 550;
   background: var(--fond-2);
   color: var(--encre-2);
@@ -274,20 +380,53 @@ textarea {
   border-radius: 50%;
   background: currentColor;
 }
+/* Puces de filtre (partagées par plusieurs pages) */
+.puce {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.22em 0.75em;
+  border-radius: 999px;
+  border: 1px solid var(--bord);
+  background: var(--surface);
+  font-size: 0.86rem;
+  cursor: pointer;
+  color: var(--encre-2);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.puce.on {
+  background: var(--accent-doux);
+  border-color: var(--accent);
+  color: var(--accent-encre);
+}
+/* Rangée qui défile à l'horizontale sur petit écran plutôt que d'empiler des lignes */
+.defile-x {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.defile-x::-webkit-scrollbar {
+  display: none;
+}
 .muet {
   color: var(--encre-3);
 }
 .petit-texte {
-  font-size: 0.85rem;
+  font-size: 0.87rem;
 }
 .mono {
   font-family: var(--police-mono);
-  font-size: 0.88em;
+  font-size: 0.85em;
 }
 .vide {
   padding: 2rem 1rem;
   text-align: center;
   color: var(--encre-3);
+  font-style: italic;
 }
 .ligne {
   display: flex;
@@ -306,13 +445,73 @@ textarea {
 }
 kbd {
   font-family: var(--police-mono);
-  font-size: 0.75em;
+  font-size: 0.72em;
   padding: 0.05em 0.4em;
   border: 1px solid var(--bord-fort);
   border-bottom-width: 2px;
   border-radius: 4px;
   background: var(--surface);
   color: var(--encre-2);
+}
+/* Filet orné entre deux sections */
+.fleuron {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  color: var(--bord-fort);
+  margin: 1.4rem 0 0.8rem;
+}
+.fleuron::before,
+.fleuron::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--bord-fort), transparent);
+}
+
+/* ─── Feuilles et voiles (tiroirs et panneaux mobiles) ───────────────── */
+.voile {
+  position: fixed;
+  inset: 0;
+  background: var(--voile);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  animation: apparait 0.2s ease-out;
+}
+.poignee {
+  display: block;
+  width: 100%;
+  padding: 0.7rem 0 0.6rem;
+  border: none;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+.poignee::before {
+  content: '';
+  display: block;
+  margin: 0 auto;
+  width: 42px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bord-fort);
+}
+@keyframes apparait {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes monte {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+@keyframes glisse-gauche {
+  from {
+    transform: translateX(-30px);
+    opacity: 0;
+  }
 }
 
 /* ─── Prose (Markdown) ───────────────────────────────────────────────── */
@@ -331,7 +530,7 @@ kbd {
 .prose blockquote,
 .prose table,
 .prose .bloc-code {
-  margin: 0 0 0.75em;
+  margin: 0 0 0.8em;
 }
 .prose ul,
 .prose ol {
@@ -340,28 +539,35 @@ kbd {
 .prose li + li {
   margin-top: 0.15em;
 }
+.prose li::marker {
+  color: var(--accent);
+}
 .prose h1,
 .prose h2,
 .prose h3 {
   margin: 1.1em 0 0.45em;
 }
 .prose h1 {
-  font-size: 1.4rem;
+  font-size: 1.5rem;
 }
 .prose h2 {
-  font-size: 1.15rem;
+  font-size: 1.25rem;
 }
 .prose h3 {
-  font-size: 1rem;
+  font-size: 1.08rem;
+}
+.prose strong {
+  font-weight: 650;
 }
 .prose blockquote {
-  border-left: 3px solid var(--bord-fort);
-  padding: 0.1em 0 0.1em 0.9em;
+  border-left: 2px solid var(--or);
+  padding: 0.2em 0 0.2em 1em;
   color: var(--encre-2);
+  font-style: italic;
 }
 .prose code {
   font-family: var(--police-mono);
-  font-size: 0.88em;
+  font-size: 0.84em;
   background: var(--fond-2);
   padding: 0.1em 0.35em;
   border-radius: 4px;
@@ -370,7 +576,7 @@ kbd {
   border-collapse: collapse;
   display: block;
   overflow-x: auto;
-  font-size: 0.92em;
+  font-size: 0.93em;
 }
 .prose th,
 .prose td {
@@ -383,8 +589,9 @@ kbd {
 }
 .prose hr {
   border: none;
-  border-top: 1px solid var(--bord);
-  margin: 1.2em 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--bord-fort), transparent);
+  margin: 1.4em 0;
 }
 .prose img {
   max-width: 100%;
@@ -395,13 +602,14 @@ kbd {
   background: var(--code-fond);
   color: var(--code-encre);
   border-radius: var(--r-petit);
+  border: 1px solid color-mix(in srgb, var(--code-encre) 10%, transparent);
 }
 .bloc-code pre {
   margin: 0;
   padding: 0.8em 1em;
   overflow-x: auto;
   font-family: var(--police-mono);
-  font-size: 0.85rem;
+  font-size: 0.83rem;
   line-height: 1.5;
 }
 .bloc-code code {
@@ -417,22 +625,22 @@ kbd {
 .bloc-code .lang {
   position: absolute;
   top: 0.35em;
-  right: 2.4em;
+  right: 2.6em;
   font-size: 0.7rem;
   opacity: 0.55;
   font-family: var(--police-mono);
 }
 .bloc-code .copier {
   position: absolute;
-  top: 0.25em;
-  right: 0.35em;
+  top: 0.2em;
+  right: 0.3em;
   border: none;
   background: transparent;
   color: inherit;
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: pointer;
-  font-size: 0.9rem;
-  padding: 0.2em 0.4em;
+  font-size: 0.95rem;
+  padding: 0.25em 0.5em;
 }
 .bloc-code:hover .copier {
   opacity: 0.85;
@@ -443,6 +651,8 @@ a.wl {
   padding: 0 0.3em;
   border-radius: 4px;
   text-decoration: none;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 a.wl:hover {
   text-decoration: underline;
@@ -453,52 +663,87 @@ a.wl.fantome {
   border: 1px dashed var(--f-fantome);
 }
 
-/* coloration syntaxique (sur fond sombre) */
+/* coloration syntaxique (sur fond d'encre) */
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-built_in {
-  color: #c4a7ff;
+  color: #e7a75e;
 }
 .hljs-string,
 .hljs-attr,
 .hljs-template-tag {
-  color: #a8e6a3;
+  color: #b3cf8c;
 }
 .hljs-number,
 .hljs-literal {
-  color: #ffc58a;
+  color: #ef9a73;
 }
 .hljs-comment {
-  color: #8d8a9c;
+  color: #8f8169;
   font-style: italic;
 }
 .hljs-title,
 .hljs-function .hljs-title,
 .hljs-title.function_ {
-  color: #8fd0ff;
+  color: #e3cf96;
 }
 .hljs-type,
 .hljs-class .hljs-title {
-  color: #ffd68a;
+  color: #d9b56b;
 }
 .hljs-meta {
-  color: #ff9db0;
+  color: #d99a9a;
 }
 .hljs-variable,
 .hljs-params {
-  color: #f3ece0;
+  color: #eadcbd;
 }
 
 @media (max-width: 640px) {
-  body {
-    font-size: 15.5px;
-  }
   h1 {
-    font-size: 1.4rem;
+    font-size: 1.55rem;
+  }
+  /* Marges de page uniformes sur téléphone : le contenu respire sans gaspiller la largeur. */
+  main .page {
+    padding-left: max(0.75rem, env(safe-area-inset-left)) !important;
+    padding-right: max(0.75rem, env(safe-area-inset-right)) !important;
+    padding-top: 1rem !important;
   }
 }
+
+/* ─── Écrans tactiles : cibles plus grandes, pas de zoom iOS au focus ─── */
+@media (pointer: coarse) {
+  .bouton {
+    min-height: 2.6rem;
+  }
+  .bouton.petit {
+    min-height: 2.3rem;
+    min-width: 2.3rem;
+    justify-content: center;
+  }
+  .puce {
+    padding: 0.4em 0.9em;
+  }
+  /* iOS agrandit la page si un champ a une police < 16 px */
+  input:not([type='range']):not([type='checkbox']):not([type='radio']),
+  select,
+  textarea,
+  .champ {
+    font-size: 16px !important;
+  }
+  .bloc-code .copier {
+    opacity: 0.7;
+  }
+  /* Les raccourcis clavier n'ont pas de sens au doigt */
+  .bouton kbd {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation: none !important;
     transition: none !important;
   }

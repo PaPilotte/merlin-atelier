@@ -96,7 +96,7 @@
 
 <div class="fichier">
   <div class="barre-f">
-    <span class="mono muet petit-texte chemin">{source === 'grimoire' ? '~/grimoire/' : '$HERMES_HOME/'}{f}</span>
+    <span class="mono muet petit-texte chemin" title="{source === 'grimoire' ? '~/grimoire/' : '$HERMES_HOME/'}{f}">{source === 'grimoire' ? '~/grimoire/' : '$HERMES_HOME/'}{f}</span>
     <span class="espace"></span>
     {#if mode === 'ecrire'}
       <button class="bouton petit discret" onclick={() => { brouillon = contenu; mode = 'lire'; conflit = false; }}>Annuler</button>
@@ -157,6 +157,22 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 0;
+    flex: 0 1 auto;
+  }
+  @media (max-width: 640px) {
+    .chemin {
+      flex-basis: 100%;
+      font-size: 0.75rem;
+    }
+    .zone-edition {
+      height: calc(var(--vh-visible, 100dvh) - var(--bas-mobile) - 9rem);
+    }
+    .version {
+      grid-template-columns: 4.2rem minmax(0, 1fr);
+    }
+    .version > :last-child {
+      grid-column: 2;
+    }
   }
   .bouton.actif {
     background: var(--accent-doux);

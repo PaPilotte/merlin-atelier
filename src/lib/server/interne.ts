@@ -44,9 +44,16 @@ export function notifier(titre: string, message: string, niveau: 'info' | 'rappe
 async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
   const p = url.pathname;
   const m = req.method;
-  if (m === 'GET' && p === '/composants') return Object.values(COMPOSANTS);
+  // Réponses compactes : tout ce qui est renvoyé ici entre dans le contexte de Merlin.
+  if (m === 'GET' && p === '/composants') {
+    const nom = url.searchParams.get('nom');
+    if (!nom) return Object.values(COMPOSANTS).map((c) => `${c.nom} : ${c.titre}`).join('\n');
+    const c = COMPOSANTS[nom];
+    if (!c) throw Object.assign(new Error(`Composant inconnu. Choix : ${Object.keys(COMPOSANTS).join(', ')}`), { code: 404 });
+    return { pour: c.pour, params: c.params, exemple: c.exemple };
+  }
   if (m === 'GET' && p === '/simulations')
-    return listerSimulations().map((s) => ({ slug: s.slug, titre: s.titre, mode: s.mode, composant: s.composant, notions: s.notions, cree: s.cree, url: lien(`/simulations/${s.slug}`) }));
+    return listerSimulations().map((s) => ({ slug: s.slug, titre: s.titre, composant: s.mode === 'html' ? 'html' : s.composant, notions: s.notions }));
   if (m === 'GET' && p.startsWith('/simulations/')) {
     const s = lireSimulation(p.split('/')[2]);
     if (!s) throw Object.assign(new Error('Simulation introuvable'), { code: 404 });
@@ -88,7 +95,8 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
     const nonLus = url.searchParams.get('non_lus') === '1';
     return listerDepots(100)
       .filter((d) => (!depuis || d.cree >= depuis) && (!nonLus || !d.lu))
-      .map(({ extrait, ...d }) => ({ ...d, apercu: extrait.slice(0, 200) }));
+      .slice(0, 30)
+      .map((d) => ({ id: d.id, nom: d.nom, genre: d.genre, pages: d.pages ?? undefined, chemin: d.chemin, note: d.note || undefined, cree: d.cree.slice(0, 10), lu: !!d.lu }));
   }
   if (m === 'GET' && /^\/depots\/[^/]+\/image$/.test(p)) {
     const url = await imagePourModele(p.split('/')[2]);
@@ -102,7 +110,8 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
     marquerLu(d.id);
     const debut = Number(url.searchParams.get('debut') ?? 0);
     const texte = d.cheminTexte && fs.existsSync(d.cheminTexte) ? fs.readFileSync(d.cheminTexte, 'utf8') : '';
-    return { ...d, texte: texte.slice(debut, debut + 40_000), longueur: texte.length };
+    const fin = Math.min(texte.length, debut + 12_000);
+    return { nom: d.nom, genre: d.genre, pages: d.pages, chemin: d.chemin, cheminTexte: d.cheminTexte, note: d.note, texte: texte.slice(debut, fin), fin, longueur: texte.length };
   }
   if (m === 'GET' && p === '/etat') {
     const r = resume();
@@ -110,7 +119,7 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
       aujourdhui: r.aujourdhui,
       total: r.total,
       parEtat: r.parEtat,
-      dues: r.dues.map((n) => ({ slug: n.slug, titre: n.titre, forge: n.forge, prochaine: n.prochaineForge })),
+      dues: r.dues.map((n) => `${n.slug} (${n.forge}, ${n.prochaineForge})`),
       anomalies: r.anomalies.filter((a) => a.gravite !== 'info').slice(0, 20)
     };
   }

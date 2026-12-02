@@ -80,21 +80,60 @@
   energies = [energie(s)];
   onDestroy(arreter);
 
+  // Dessin au doigt ou à la souris : chaque cellule traversée par le trait bascule une fois.
+  let trace: Set<number> | null = null;
+  const celluleSous = (e: PointerEvent) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-i]');
+    return el ? Number(el.dataset.i) : -1;
+  };
+  function basculerCellule(i: number) {
+    if (i < 0 || !trace || trace.has(i)) return;
+    trace.add(i);
+    s[i] = -s[i];
+  }
+  function debutTrait(e: PointerEvent) {
+    if (!dessin || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    arreter();
+    trace = new Set();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    basculerCellule(celluleSous(e));
+  }
+  function suiteTrait(e: PointerEvent) {
+    if (trace) basculerCellule(celluleSous(e));
+  }
+  function finTrait() {
+    if (!trace) return;
+    trace = null;
+    energies = [...energies, energie(s)];
+  }
+
   const eMin = $derived(Math.min(...energies, ...motifs.map(energie)));
   const eMax = $derived(Math.max(...energies) + 0.01);
 </script>
 
 <div class="sim">
   <div class="haut">
-    <div class="reseau" style="grid-template-columns: repeat({cote}, 1fr)" role="grid" aria-label="État du réseau">
+    <div
+      class="reseau"
+      class:dessin
+      style="grid-template-columns: repeat({cote}, 1fr)"
+      role="grid"
+      aria-label="État du réseau"
+      tabindex="-1"
+      onpointerdown={debutTrait}
+      onpointermove={suiteTrait}
+      onpointerup={finTrait}
+      onpointercancel={finTrait}
+    >
       {#each s as x, i}
         <button
           class="cellule"
           class:on={x === 1}
           class:recent={i === dernier}
           aria-label="Neurone {i}"
-          onpointerdown={() => { if (dessin) { s[i] = -s[i]; energies = [...energies, energie(s)]; } }}
-          onpointerenter={(e) => { if (dessin && e.buttons) { s[i] = -s[i]; } }}
+          data-i={i}
+          onclick={(e) => { if (dessin && e.detail === 0) { s[i] = -s[i]; energies = [...energies, energie(s)]; } }}
         ></button>
       {/each}
     </div>
@@ -147,7 +186,12 @@
     padding: 6px;
     background: var(--surface-2);
     border-radius: var(--r-petit);
+  }
+  /* En mode dessin seulement, le doigt dessine au lieu de faire défiler la page */
+  .reseau.dessin {
     touch-action: none;
+    outline: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+    outline-offset: 2px;
   }
   .cellule {
     border: none;

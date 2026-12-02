@@ -100,9 +100,11 @@
     flex: 1;
   }
   .liste a.actif {
-    background: var(--surface);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--encre);
-    box-shadow: var(--ombre);
+  }
+  .liste a.actif :global(svg) {
+    color: var(--accent);
   }
   .jauge,
   .barre {
@@ -143,13 +145,45 @@
       grid-template-columns: 1fr;
       padding: 1rem;
     }
+    .page {
+      padding: 0.8rem 0.75rem 2rem;
+      gap: 0.6rem;
+    }
+    /* Les fichiers deviennent une rangée d'onglets qui défile */
     .liste {
       position: static;
       flex-direction: row;
-      flex-wrap: wrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin: 0 -0.75rem;
+      padding: 0.1rem 0.75rem 0.3rem;
+      gap: 0.3rem;
+    }
+    .liste::-webkit-scrollbar {
+      display: none;
     }
     .liste h3 {
-      width: 100%;
+      display: none;
+    }
+    .liste a {
+      flex-shrink: 0;
+      white-space: nowrap;
+      border: 1px solid var(--bord);
+      background: var(--surface);
+      border-radius: 999px;
+      padding: 0.45rem 0.8rem;
+    }
+    .liste a.actif {
+      border-color: var(--accent);
+      background: var(--accent-doux);
+      box-shadow: none;
+    }
+    article {
+      padding: 1rem;
+    }
+    .barre {
+      width: auto;
+      flex: 1;
     }
   }
 </style>

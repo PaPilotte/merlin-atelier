@@ -70,7 +70,8 @@
       bord: v('--bord-fort'),
       fond: v('--surface'),
       accent: v('--accent'),
-      danger: v('--f-fragile')
+      danger: v('--f-fragile'),
+      police: v('--police') || 'serif'
     };
   }
 
@@ -290,7 +291,7 @@
       }
       // étiquette
       if (vue.k > 0.55 || n.id === selection) {
-        ctx.font = `${n.id === selection ? 600 : 450} ${12}px system-ui, sans-serif`;
+        ctx.font = `${n.id === selection ? 700 : 500} 13px ${couleurs.police}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         const t = couperTexte(ctx, n.titre, 170);
@@ -326,17 +327,33 @@
 
   let glisse = $state.raw<{ n: N | null; x0: number; y0: number; vx0: number; vy0: number; bouge: boolean } | null>(null);
   const pointeurs = new Map<number, { x: number; y: number }>();
-  let pince: { d: number; k: number } | null = null;
+  // Pincer : zoom autour du point entre les deux doigts, et déplacement à deux doigts.
+  let pince: { d: number; k: number; mx: number; my: number; vx: number; vy: number } | null = null;
+  let dernierTap = { id: '', t: 0 };
+
+  function milieu(a: { x: number; y: number }, b: { x: number; y: number }) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (a.x + b.x) / 2 - r.left - r.width / 2, y: (a.y + b.y) / 2 - r.top - r.height / 2 };
+  }
 
   function bas(e: PointerEvent) {
     canvas.setPointerCapture(e.pointerId);
     pointeurs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    survol = null;
     if (pointeurs.size === 2) {
+      // Le deuxième doigt annule le glissement d'un nœud commencé par le premier.
+      if (glisse?.n) {
+        glisse.n.fx = null;
+        glisse.n.fy = null;
+        sim?.alphaTarget(0);
+      }
       const [a, b] = [...pointeurs.values()];
-      pince = { d: Math.hypot(a.x - b.x, a.y - b.y), k: vue.k };
+      const m = milieu(a, b);
+      pince = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), k: vue.k, mx: m.x, my: m.y, vx: vue.x, vy: vue.y };
       glisse = null;
       return;
     }
+    if (pointeurs.size > 2) return;
     const n = trouver(e.clientX, e.clientY);
     glisse = { n, x0: e.clientX, y0: e.clientY, vx0: vue.x, vy0: vue.y, bouge: false };
     if (n) {
@@ -349,11 +366,17 @@
     if (pointeurs.has(e.pointerId)) pointeurs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pince && pointeurs.size === 2) {
       const [a, b] = [...pointeurs.values()];
-      vue.k = Math.max(0.2, Math.min(4, (pince.k * Math.hypot(a.x - b.x, a.y - b.y)) / pince.d));
+      const k2 = Math.max(0.2, Math.min(4, (pince.k * Math.hypot(a.x - b.x, a.y - b.y)) / pince.d));
+      const m = milieu(a, b);
+      // le point du monde sous le milieu initial reste sous le milieu actuel
+      vue.x = m.x - ((pince.mx - pince.vx) * k2) / pince.k;
+      vue.y = m.y - ((pince.my - pince.vy) * k2) / pince.k;
+      vue.k = k2;
       dessinerBientot();
       return;
     }
     if (!glisse) {
+      if (e.pointerType !== 'mouse') return;
       const n = trouver(e.clientX, e.clientY);
       survol = n;
       const r = boite.getBoundingClientRect();
@@ -386,6 +409,15 @@
       sim?.alphaTarget(0);
     }
     if (!g.bouge) {
+      // Double toucher sur un nœud : ouvrir sa page (le double-clic de la souris passe par ondblclick).
+      const maintenant = performance.now();
+      if (e.pointerType !== 'mouse' && g.n && g.n.genre === 'notion' && dernierTap.id === g.n.id && maintenant - dernierTap.t < 350) {
+        selection = g.n.id;
+        dernierTap = { id: '', t: 0 };
+        surOuvrir?.(g.n.id);
+        return;
+      }
+      dernierTap = { id: g.n?.id ?? '', t: maintenant };
       selection = g.n && g.n.genre !== 'jonction' ? (selection === g.n.id ? null : g.n.id) : null;
     }
   }
@@ -460,6 +492,7 @@
     const mo = new MutationObserver(theme);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     setTimeout(centrer, 900);
+    document.fonts?.ready.then(dessinerBientot);
     return () => {
       ro.disconnect();
       mo.disconnect();
@@ -480,7 +513,7 @@
     onpointerleave={() => (survol = null)}
     onwheel={roue}
     ondblclick={double}
-    aria-label="Graphe des notions : glisser pour déplacer, molette pour zoomer, clic pour sélectionner, double-clic pour ouvrir"
+    aria-label="Graphe des notions : glisser pour déplacer, molette ou pincer pour zoomer, toucher pour sélectionner, double-toucher pour ouvrir"
   ></canvas>
   {#if survol && !glisse}
     <div class="info carte" style="left:{pos.x + 14}px; top:{pos.y + 14}px">
@@ -506,6 +539,7 @@
   }
   .info {
     position: absolute;
+    background: var(--surface);
     pointer-events: none;
     padding: 0.45rem 0.65rem;
     max-width: 300px;
