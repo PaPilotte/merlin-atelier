@@ -96,7 +96,7 @@ $(vert "Presque fini. Trois choses à faire à la main :")
        env:
          ATELIER_INTERNAL_URL: "http://127.0.0.1:${INTERNAL_PORT:-8661}"
          ATELIER_INTERNAL_TOKEN: "$INTERNAL_TOKEN"
-   Vérifie : merlin mcp test atelier   (10 outils)
+   Vérifie : merlin mcp test atelier   (11 outils)
 
 3) Tunnel Cloudflare : nom d'hôte → http://127.0.0.1:${PORT:-8660}
    + une application Cloudflare Access sur ce nom d'hôte ; copie son « AUD tag » dans .env (CF_ACCESS_AUD),

@@ -34,8 +34,8 @@ continuent de marcher.
   │   ├─ API compatible OpenAI :8642 (127.0.0.1)                      │                 │
   │   ├─ MCP moodle   (lecture seule)                                 │                 │
   │   └─ MCP atelier  (dist/atelier-mcp.js, lancé par Hermes) ────────┘                 │
-  │        mcp_atelier_simulation_creer, _afficher, _qcm, _progression,                 │
-  │        _depots, _depot_lire, _notifier, _etat_grimoire, _composants                 │
+  │        mcp_atelier_simulation_creer, _afficher, _qcm, _progression, _depots,        │
+  │        _depot_lire, _notifier, _etat_grimoire, _carte_savoir, _composants           │
   └─────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -83,7 +83,10 @@ absentes de la carte.
   réponses stockées) ; si Hermes ne répond pas, rien n'est effacé. Les séances antérieures à la v0.3 ne
   connaissent pas leur session Hermes : seule leur copie dans l'Atelier est effacée.
 - Les **maths en LaTeX** (`$…$`, `$$…$$`, matrices, `aligned`, `cases`…) sont rendues par KaTeX partout
-  (chat, notions, panneau). Les QCM peuvent omettre la barre de confiance (`confiance: false`).
+  (chat, notions, panneau). Les QCM peuvent omettre la barre de confiance (`confiance: false`) ;
+  ailleurs, elle s'ouvre d'office dès que Merlin pose une question, vide tant que tu ne l'as pas réglée.
+- **Carte du savoir** (`mcp_atelier_carte_savoir`) : avant un sujet, Merlin voit les notions voisines, les
+  inférences qui les relient, les séances où elles ont été vues et ton *bord* de compréhension.
 
 **Simulations** : 7 composants intégrés et fiables, plus un mode HTML libre.
 
@@ -132,7 +135,7 @@ Hermes : il affiche les trois ajouts à faire.
 1. **API Hermes** : dans `$HERMES_HOME/.env`, ajoute `API_SERVER_ENABLED=true` et
    `API_SERVER_KEY=<HERMES_API_KEY de .env>` (voir `deploy/hermes.env`), puis `merlin gateway restart`.
 2. **MCP atelier** : dans `$HERMES_HOME/config.yaml`, ajoute le bloc de `deploy/hermes-config.yaml`
-   (chemin et jeton affichés par le script). Pour vérifier : `merlin mcp test atelier` doit lister 10 outils.
+   (chemin et jeton affichés par le script). Pour vérifier : `merlin mcp test atelier` doit lister 11 outils.
 3. **Tunnel + Access**
    - Ajoute un nom d'hôte public → `http://127.0.0.1:8660` (voir `deploy/cloudflared-ingress.yml`).
    - Dans Zero Trust → *Access* → *Applications*, crée une application *Self-hosted* sur ce nom d'hôte, avec

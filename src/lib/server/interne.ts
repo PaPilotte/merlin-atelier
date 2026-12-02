@@ -8,7 +8,7 @@ import { emettre } from './bus.ts';
 import { db } from './db.ts';
 import { enregistrerSimulation, listerSimulations, lireSimulation } from './simulations.ts';
 import { depot, imagePourModele, listerDepots, marquerLu } from './depot.ts';
-import { resume, notion } from './grimoire.ts';
+import { carteSavoir, resume, notion } from './grimoire.ts';
 import { COMPOSANTS } from '#lib/shared/composants.ts';
 import type { Cible, Evenement } from '#lib/shared/types.ts';
 
@@ -112,6 +112,11 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
     const texte = d.cheminTexte && fs.existsSync(d.cheminTexte) ? fs.readFileSync(d.cheminTexte, 'utf8') : '';
     const fin = Math.min(texte.length, debut + 12_000);
     return { nom: d.nom, genre: d.genre, pages: d.pages, chemin: d.chemin, cheminTexte: d.cheminTexte, note: d.note, texte: texte.slice(debut, fin), fin, longueur: texte.length };
+  }
+  if (m === 'GET' && p === '/carte') {
+    const sujet = (url.searchParams.get('sujet') ?? '').slice(0, 200);
+    if (!sujet.trim()) throw new Error('sujet requis');
+    return carteSavoir(sujet, Math.min(4, Math.max(1, Number(url.searchParams.get('profondeur')) || 2)));
   }
   if (m === 'GET' && p === '/etat') {
     const r = resume();

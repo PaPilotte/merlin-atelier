@@ -197,6 +197,12 @@ body::after {
     mix-blend-mode: screen;
   }
 }
+/* Sur téléphone : pas de vignette (elle assombrissait le haut de l'écran), juste un halo discret en bas. */
+@media (max-width: 860px) {
+  body::before {
+    background: radial-gradient(ellipse 80% 40% at 0% 105%, color-mix(in srgb, var(--lueur) 70%, transparent), transparent 70%);
+  }
+}
 @keyframes vacille {
   0% { opacity: 0.85; }
   35% { opacity: 1; }

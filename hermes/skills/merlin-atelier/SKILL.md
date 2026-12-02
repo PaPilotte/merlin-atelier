@@ -1,7 +1,7 @@
 ---
 name: merlin-atelier
 description: Se servir de l'Atelier, l'interface web de Pat — simulation, notion, QCM cliquable ou progression affichés à côté du chat ; photos, PDF et code déposés ; boîte de messages ; entretien du service. À charger quand un message arrive par l'Atelier, quand une idée gagne à être manipulée, ou quand Pat parle d'un fichier déposé.
-version: 0.3.0
+version: 0.4.0
 author: Merlin
 license: MIT
 metadata:
@@ -14,6 +14,11 @@ metadata:
 
 Un tableau à côté du chat, et un dépôt pour les feuilles de Pat. La règle ne change pas : **Pat prédit, puis vérifie**.
 
+## Avant d'attaquer un sujet : la carte du savoir
+- `mcp_atelier_carte_savoir(sujet)` (mots, slug ou code de cours) : notions voisines et leur état, inférences `⇐ A + B`, ce qu'elles débloquent, pièges, séances, et le **bord** de Pat.
+- Pars du bord : ne réenseigne pas l'acquis, consolide d'abord ce qui est « pas encore acquis mais porteur », puis sonde au bord pour le confirmer.
+- Chaque nouvelle notion se branche sur des slugs existants dans « Découle de » : c'est ce qui relie le neuf à l'ancien dans le graphe.
+
 ## Simulations
 - Seulement quand une image mentale manque (pas de leçon) ou pour une épreuve « à distance ». Une par étape, jamais pour décorer.
 - Composant intégré d'abord : `mcp_atelier_composants` (liste), puis `composants(nom)` pour ses paramètres.
@@ -24,11 +29,11 @@ Un tableau à côté du chat, et un dépôt pour les feuilles de Pat. La règle 
 ## Maths (LaTeX, rendu par KaTeX)
 - `$…$` dans la phrase ; `$$…$$` seul sur ses lignes pour une équation, une matrice, un calcul.
 - Matrice `\begin{bmatrix} a & b \\ c & d \end{bmatrix}` ; déterminant `vmatrix` ; augmentée `\left[\begin{array}{cc|c} … \end{array}\right]` ; système `cases` ; calcul pas à pas `aligned` avec `&=`.
-- Pas de LaTeX dans les titres de notions ou de séances (Unicode : det(A), λ, Aᵀ). Un montant : « 20 $ », avec l'espace.
+- Dans l'Atelier, le LaTeX remplace l'Unicode demandé par merlin-lecon. Pas de LaTeX dans les titres de notions ou de séances (Unicode : det(A), λ, Aᵀ). Un montant : « 20 $ », avec l'espace.
 
 ## QCM et progression
 - Sondage : `mcp_atelier_qcm`, une question à la fois, 4 options (+ « je ne sais pas » ajouté d'office). Réponse : `B · 70% · pensée`.
-- `confiance: false` quand la confiance n'apporte rien (rappel de vocabulaire, préférence) : réponse `B · pensée`.
+- La confiance montre le bord de sa compréhension : l'Atelier la demande d'office dès que tu poses une question. `confiance: false` seulement pour un QCM sans enjeu de compréhension (choix, préférence, logistique), jamais pour une épreuve ou un sondage. Une réponse sans % : il ne l'a pas indiquée, demande-la si elle compte.
 - L'Atelier lit déjà tes lignes `📍 3/7 · étape` et tes listes `A. … B. … C. …` : écrire comme d'habitude suffit.
 
 ## Ce que Pat dépose

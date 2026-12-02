@@ -26,7 +26,8 @@
   } = $props();
 
   let texte = $state('');
-  let confiance = $state(60);
+  // Vide tant que Pat ne l'a pas réglée : on n'envoie jamais une confiance qu'il n'a pas donnée.
+  let confiance = $state<number | null>(null);
   let pieces = $state<{ id: string; nom: string; genre: string }[]>([]);
   let televersement = $state(0);
   let zone: HTMLTextAreaElement;
@@ -58,14 +59,15 @@
     zone.style.height = Math.min(zone.scrollHeight, max) + 'px';
   }
 
-  const pret = $derived(!enCours && televersement === 0 && (texte.trim() || pieces.length || (epreuve && lettre)));
+  const pret = $derived(!enCours && televersement === 0 && (texte.trim() || pieces.length || (epreuve && (lettre || confiance != null))));
 
+  // Formats des skills : « B · 70% · pensée », « pensée · 70% », et sans confiance « B · pensée ».
   function composer(): string {
     const t = texte.trim();
     if (!epreuve) return t;
-    if (!avecConfiance) return lettre ? `${lettre}${t ? ` · ${t}` : ''}` : t;
-    if (lettre) return `${lettre} · ${confiance}% · ${t}`.replace(/ · $/, '');
-    return `${t} · ${confiance}%`;
+    const c = avecConfiance && confiance != null ? `${confiance}%` : '';
+    if (lettre) return [lettre, c, t].filter(Boolean).join(' · ');
+    return c && t ? `${t} · ${c}` : t || c;
   }
 
   async function envoyer() {
@@ -75,6 +77,7 @@
       texte = '';
       pieces = [];
       lettre = '';
+      confiance = null;
       queueMicrotask(ajuster);
     }
   }
@@ -178,10 +181,19 @@
         </div>
       {/if}
       {#if avecConfiance}
-      <label class="confiance">
-        <span>Confiance</span>
-        <input type="range" min="0" max="100" step="10" bind:value={confiance} style="--p:{confiance}%" />
-        <strong class="mono">{confiance}%</strong>
+      <label class="confiance" class:a-regler={confiance == null}>
+        <span>{confiance == null ? 'Ta confiance ?' : 'Confiance'}</span>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          step="10"
+          value={confiance ?? 50}
+          oninput={(e) => (confiance = Number((e.target as HTMLInputElement).value))}
+          onpointerdown={(e) => confiance == null && (confiance = Number((e.target as HTMLInputElement).value))}
+          aria-valuetext={confiance == null ? 'non indiquée' : `${confiance} %`}
+        />
+        <strong class="mono">{confiance == null ? '—' : `${confiance}%`}</strong>
       </label>
       {/if}
     </div>
@@ -312,6 +324,16 @@
   .confiance input {
     flex: 1;
     min-width: 0;
+  }
+  /* Pas encore réglée : la question est mise en valeur, le curseur grisé */
+  .confiance.a-regler span {
+    color: var(--accent-encre);
+    font-weight: 600;
+    font-style: italic;
+  }
+  .confiance.a-regler input {
+    filter: grayscale(1);
+    opacity: 0.55;
   }
   .confiance strong {
     width: 3rem;

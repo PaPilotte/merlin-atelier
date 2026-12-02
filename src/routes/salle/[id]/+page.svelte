@@ -104,6 +104,23 @@
   $effect(() => {
     if (qcm) epreuve = true;
   });
+  // Quand Merlin finit par une question (épreuve, prédiction, sondage), le champ de pensée
+  // s'ouvre avec la confiance : c'est elle qui lui montre le bord de ta compréhension.
+  const estQuestion = (md: string) =>
+    md
+      .replace(/```[\s\S]*?```/g, '')
+      .trim()
+      .split('\n')
+      .filter((l) => l.trim())
+      .slice(-2)
+      .some((l) => l.includes('?'));
+  let dernierAuto = 0;
+  $effect(() => {
+    const d = messages.at(-1);
+    if (enCours || d?.role !== 'assistant' || d.id === dernierAuto) return;
+    dernierAuto = d.id;
+    if (estQuestion(d.contenu)) epreuve = true;
+  });
 
   function defiler(forcer = false) {
     if (!fil) return;
@@ -342,7 +359,7 @@
 
 <svelte:head><title>{data.conversation.titre} · Salle d'étude</title></svelte:head>
 
-<div class="salle" class:avec-panneau={panneauOuvert && cibles.length} class:seances-reduites={seancesReduites}>
+<div class="salle plein-ecran" class:avec-panneau={panneauOuvert && cibles.length} class:seances-reduites={seancesReduites}>
   {#if listeOuverte}<div class="voile voile-seances" role="presentation" onclick={() => fermerCalque('seances')}></div>{/if}
   <aside
     class="seances"
@@ -611,9 +628,7 @@
     gap: 0.25rem;
     padding: 0.5rem 1rem;
     border-bottom: 1px solid var(--bord);
-    background: color-mix(in srgb, var(--fond) 70%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: var(--fond);
     min-height: 3.2rem;
   }
   .titre {

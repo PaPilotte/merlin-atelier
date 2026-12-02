@@ -93,7 +93,12 @@
     const racine = document.documentElement;
     const tactile = matchMedia('(pointer: coarse)');
     const vv = window.visualViewport;
-    const hauteur = () => racine.style.setProperty('--vh-visible', `${Math.round(vv?.height ?? window.innerHeight)}px`);
+    // --vv-haut : décalage de la zone visible (iOS fait défiler la page à l'ouverture du clavier) ;
+    // les pages plein écran s'y épinglent au lieu de laisser voir le vide sous elles.
+    const hauteur = () => {
+      racine.style.setProperty('--vh-visible', `${Math.round(vv?.height ?? window.innerHeight)}px`);
+      racine.style.setProperty('--vv-haut', `${Math.max(0, Math.round(vv?.offsetTop ?? 0))}px`);
+    };
     const editable = (el: EventTarget | null) =>
       el instanceof HTMLElement && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit|file|color)$/.test((el as HTMLInputElement).type)));
     const focusIn = (e: FocusEvent) => {
@@ -105,6 +110,7 @@
       }, 60);
     hauteur();
     vv?.addEventListener('resize', hauteur);
+    vv?.addEventListener('scroll', hauteur);
     window.addEventListener('resize', hauteur);
     document.addEventListener('focusin', focusIn);
     document.addEventListener('focusout', focusOut);
@@ -114,6 +120,7 @@
     return () => {
       fin();
       vv?.removeEventListener('resize', hauteur);
+      vv?.removeEventListener('scroll', hauteur);
       window.removeEventListener('resize', hauteur);
       document.removeEventListener('focusin', focusIn);
       document.removeEventListener('focusout', focusOut);
@@ -438,6 +445,22 @@
       -webkit-backdrop-filter: blur(14px) saturate(1.2);
       border-top: 1px solid var(--bord);
       box-shadow: 0 -6px 24px rgb(0 0 0 / 0.12);
+    }
+    /* Pages plein écran (Salle, graphe) : l'app est épinglée sur la zone réellement visible,
+       pour que l'ouverture du clavier ne fasse jamais défiler vers le vide. */
+    .app:has(:global(.plein-ecran)) {
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: var(--vv-haut, 0px);
+      height: var(--vh-visible, 100dvh);
+      min-height: 0;
+      overflow: hidden;
+    }
+    :global(html:has(.plein-ecran)),
+    :global(html:has(.plein-ecran) body) {
+      overflow: hidden;
+      overscroll-behavior: none;
     }
     /* Pendant la saisie au clavier virtuel, la barre s'efface. */
     :global(:root[data-saisie]) .onglets {

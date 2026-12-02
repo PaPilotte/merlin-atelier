@@ -218,3 +218,117 @@ export async function ecrireFichier(rel: string, contenu: string, base: number |
   await commiter(propre, message);
   return (await fsp.stat(abs)).mtimeMs;
 }
+
+// ─── Carte du savoir (pour Merlin, via l'outil MCP carte_savoir) ──────────
+// Texte compact : ce que Pat sait autour d'un sujet, les inférences qui relient les notions,
+// les séances où elles ont été vues, et son « bord » de compréhension.
+const sansAccents = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const VIDES = new Set(['les', 'des', 'une', 'pour', 'avec', 'dans', 'sur', 'par', 'est', 'que', 'qui', 'the', 'and']);
+/** Mots significatifs, au singulier approximatif (« valeurs propres » → valeur, propre) */
+const racines = (s: string) =>
+  sansAccents(s)
+    .split(/[^a-z0-9λ]+/)
+    .filter((m) => m.length > 2 && !VIDES.has(m))
+    .map((m) => (m.length > 4 ? m.replace(/[sx]$/, '') : m));
+
+export function carteSavoir(sujet: string, profondeur = 2): string {
+  const e = etat();
+  const auj = aujourdhui();
+  const parSlug = new Map(e.notions.map((n) => [n.slug, n]));
+  const res = resoudreur(e.notions.map((n) => n.slug));
+  const prerequis = (slug: string) => (parSlug.get(slug)?.decouleDe ?? []).map((gr) => gr.map((l) => res(l)));
+  const enfants = new Map<string, Set<string>>();
+  for (const n of e.notions) {
+    for (const gr of n.decouleDe) for (const l of gr) (enfants.get(res(l).slug) ?? enfants.set(res(l).slug, new Set()).get(res(l).slug)!).add(n.slug);
+    for (const l of n.meneA) (enfants.get(n.slug) ?? enfants.set(n.slug, new Set()).get(n.slug)!).add(res(l).slug);
+  }
+
+  // 1. Points de départ : le cours en entier, sinon les notions dont le texte correspond, sinon la recherche plein texte.
+  const q = sansAccents(sujet.trim());
+  let departs = e.notions.filter((n) => sansAccents(n.cours) === q);
+  const mots = racines(sujet);
+  if (!departs.length && mots.length) {
+    // une notion vue dans une séance dont le sujet correspond compte aussi
+    const parSeance = new Map<string, number>();
+    for (const s of e.seances) {
+      const t = racines(`${s.sujet} ${s.quete}`).join(' ');
+      const p = mots.filter((m) => t.includes(m)).length;
+      if (p) for (const l of s.notions) parSeance.set(res(l).slug, (parSeance.get(res(l).slug) ?? 0) + p);
+    }
+    const score = (n: Notion) => {
+      const t = racines(`${n.slug} ${n.titre}`).join(' ');
+      const c = racines(n.explication).join(' ');
+      return mots.reduce((s, m) => s + (t.includes(m) ? 3 : 0) + (c.includes(m) ? 1 : 0), parSeance.get(n.slug) ?? 0);
+    };
+    // il faut toucher au moins la moitié des mots du sujet (un seul mot commun ne suffit pas)
+    const seuil = Math.max(1, Math.ceil(mots.length / 2)) * 2;
+    departs = e.notions.map((n) => [n, score(n)] as const).filter(([, s]) => s >= seuil).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n]) => n);
+  }
+  if (!departs.length && mots.length) {
+    try {
+      const fts = db()
+        .prepare("SELECT ref FROM recherche WHERE recherche MATCH ? AND genre = 'notion' ORDER BY rank LIMIT 8")
+        .all(mots.map((m) => `"${m}"*`).join(' AND ')) as { ref: string }[];
+      departs = fts.map((r) => parSlug.get(r.ref)).filter((n): n is Notion => !!n);
+    } catch {
+      /* requête plein texte invalide : on s'en passe */
+    }
+  }
+  if (!departs.length) {
+    const cours = [...new Set(e.notions.map((n) => n.cours).filter(Boolean))].join(', ');
+    return `Rien dans le grimoire sur « ${sujet} » : sujet neuf pour Pat, sonde ses prérequis.${cours ? ` Cours présents : ${cours}.` : ''}`;
+  }
+
+  // 2. Voisinage : prérequis sur `profondeur` niveaux, et ce que les points de départ débloquent (1 niveau).
+  const dans = new Set(departs.map((n) => n.slug));
+  let front = [...dans];
+  for (let i = 0; i < profondeur; i++) {
+    const suiv: string[] = [];
+    for (const s of front) for (const gr of prerequis(s)) for (const p of gr) if (!dans.has(p.slug)) (dans.add(p.slug), suiv.push(p.slug));
+    front = suiv;
+  }
+  for (const d of departs) for (const c of enfants.get(d.slug) ?? []) dans.add(c);
+  const MAX = 30;
+  const liste = [...dans].slice(0, MAX);
+
+  const solide = (slug: string) => ['solide', 'maîtrisée'].includes(parSlug.get(slug)?.forge ?? '');
+  const etatDe = (slug: string) => {
+    const n = parSlug.get(slug);
+    if (!n) return 'fantôme (cité, jamais enseigné)';
+    const due = n.prochaineForge && n.prochaineForge <= auj ? ', due' : n.prochaineForge ? ` → ${n.prochaineForge}` : '';
+    const p = n.pieges.at(-1);
+    return `${n.forge}${due}${n.pieges.length ? ` · ⚑${n.pieges.length} « ${p!.texte.slice(0, 80)} »` : ''}`;
+  };
+  const lignes: string[] = [`Carte du savoir · « ${sujet} » · ${auj}`, `★ point de départ · ⇐ découle de (A + B = ensemble, une inférence) · ⇒ mène à`, ''];
+  for (const slug of liste) {
+    const n = parSlug.get(slug);
+    lignes.push(`${departs.some((d) => d.slug === slug) ? '★' : '-'} ${slug}${n ? ` « ${n.titre} »${n.cours ? ` [${n.cours}]` : ''}` : ''} : ${etatDe(slug)}`);
+    for (const gr of prerequis(slug)) lignes.push(`    ⇐ ${gr.map((p) => p.slug + (p.existe ? '' : ' (fantôme)')).join(' + ')}`);
+    const ens = [...(enfants.get(slug) ?? [])].filter((c) => dans.has(c));
+    if (ens.length) lignes.push(`    ⇒ ${ens.join(', ')}`);
+  }
+  if (dans.size > MAX) lignes.push(`(… ${dans.size - MAX} autres notions non listées : précise le sujet)`);
+
+  // 3. Le bord : ce qui est acquis, ce qui flanche en amont, ce qui est prêt à être appris.
+  const acquis = liste.filter(solide);
+  // fragile = pas encore solide ET d'autres notions de la carte reposent dessus
+  const fragiles = liste.filter((s) => parSlug.has(s) && !solide(s) && [...(enfants.get(s) ?? [])].some((c) => dans.has(c)));
+  const prets = liste.filter((s) => !solide(s) && prerequis(s).length > 0 && prerequis(s).every((gr) => gr.every((p) => solide(p.slug))));
+  lignes.push('', 'Bord de compréhension');
+  lignes.push(`- acquis, base sur quoi bâtir : ${acquis.join(', ') || 'aucun'}`);
+  lignes.push(`- pas encore acquis mais porteur (d'autres en dépendent) : ${fragiles.join(', ') || 'rien'}`);
+  lignes.push(`- LE BORD (prérequis solides, notion pas encore acquise : commencer ici) : ${prets.join(', ') || 'rien'}`);
+  const fantomes = liste.filter((s) => !parSlug.has(s));
+  if (fantomes.length) lignes.push(`- jamais enseigné mais cité : ${fantomes.join(', ')}`);
+
+  // 4. Les séances où ces notions ont été vues.
+  const seances = e.seances.filter((s) => s.notions.some((l) => dans.has(res(l).slug)) || liste.some((x) => parSlug.get(x)?.seance === s.slug)).slice(0, 6);
+  if (seances.length) {
+    lignes.push('', 'Séances');
+    for (const s of seances) {
+      const vues = s.notions.map((l) => res(l).slug).filter((x) => dans.has(x));
+      lignes.push(`- ${s.date} ${s.type || 'séance'} « ${s.sujet} »${vues.length ? ` : ${vues.join(', ')}` : ''}${s.retour ? ` · retour : ${s.retour.slice(0, 100)}` : ''}`);
+    }
+  }
+  return lignes.join('\n');
+}

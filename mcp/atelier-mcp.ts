@@ -35,7 +35,7 @@ const sur =
     }
   };
 
-const serveur = new McpServer({ name: 'atelier', version: '0.3.0' });
+const serveur = new McpServer({ name: 'atelier', version: '0.4.0' });
 
 serveur.registerTool(
   'composants',
@@ -179,6 +179,17 @@ serveur.registerTool(
     inputSchema: { titre: z.string(), message: z.string(), niveau: z.enum(['info', 'rappel', 'alerte']).optional() }
   },
   sur(async (a) => texte(await appel('POST', '/notification', a)))
+);
+
+serveur.registerTool(
+  'carte_savoir',
+  {
+    title: 'Carte du savoir',
+    description:
+      'Avant d’attaquer un sujet : ce que Pat sait autour (notions et états de forge, inférences ⇐ A + B, ce qu’elles débloquent, pièges, séances) et son bord de compréhension. `sujet` : mots, slug ou code de cours.',
+    inputSchema: { sujet: z.string(), profondeur: z.number().int().min(1).max(4).optional().describe('Niveaux de prérequis ; défaut 2') }
+  },
+  sur(async (a) => texte(await appel('GET', `/carte?sujet=${encodeURIComponent(a.sujet)}${a.profondeur ? `&profondeur=${a.profondeur}` : ''}`)))
 );
 
 serveur.registerTool(
