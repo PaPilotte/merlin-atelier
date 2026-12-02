@@ -56,7 +56,7 @@
   let progEvt = $state<{ etape: number; total: number; nom: string; apres: number } | null>(null);
   let epreuve = $state(false);
   let lettre = $state('');
-  let composeur: Composeur;
+  let composeur = $state() as Composeur;
   let fil: HTMLDivElement;
   let collerEnBas = true;
   let source: EventSource | null = null;
@@ -122,17 +122,31 @@
     if (estQuestion(d.contenu)) epreuve = true;
   });
 
+  // Sur téléphone, c'est la PAGE qui défile (Safari peut alors replier ses barres et le clavier
+  // se comporte normalement) ; sur ordinateur, la colonne du fil.
+  const defileur = (): HTMLElement | null => (mobile ? (document.scrollingElement as HTMLElement) : fil);
   function defiler(forcer = false) {
-    if (!fil) return;
-    if (forcer || collerEnBas) fil.scrollTop = fil.scrollHeight;
+    const el = defileur();
+    if (el && (forcer || collerEnBas)) el.scrollTop = el.scrollHeight;
   }
+  // Remonter dans la conversation replie la zone de saisie et le QCM : lecture sans encombrement.
+  let replie = $state(false);
+  let saisieActive = false;
   function surDefilement() {
-    collerEnBas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 80;
+    const el = defileur();
+    if (!el) return;
+    const reste = el.scrollHeight - el.scrollTop - el.clientHeight;
+    collerEnBas = reste < 80;
     enBas = collerEnBas;
+    if (reste < 120) replie = false;
+    else if (reste > 260 && !saisieActive) replie = true;
   }
-  function allerEnBas() {
+  async function allerEnBas() {
     collerEnBas = enBas = true;
-    fil.scrollTo({ top: fil.scrollHeight, behavior: 'smooth' });
+    replie = false;
+    await tick(); // la zone de saisie réapparaît d'abord : la hauteur de la page change
+    const el = defileur();
+    el?.scrollTo({ top: el.scrollHeight, behavior: replie ? 'auto' : 'smooth' });
   }
 
   // Sur téléphone, le panneau est une feuille par-dessus le chat : le geste « retour » la referme.
@@ -321,6 +335,8 @@
       large = mqLarge.matches;
     };
     mqLarge.addEventListener('change', majMobile);
+    const surPage = () => mobile && surDefilement();
+    window.addEventListener('scroll', surPage, { passive: true });
     majMobile();
     mq.addEventListener('change', majMobile);
     const fin = ecouter((e) => {
@@ -351,6 +367,7 @@
       fin();
       mq.removeEventListener('change', majMobile);
       mqLarge.removeEventListener('change', majMobile);
+      window.removeEventListener('scroll', surPage);
       source?.close();
     };
   });
@@ -359,7 +376,7 @@
 
 <svelte:head><title>{data.conversation.titre} · Salle d'étude</title></svelte:head>
 
-<div class="salle plein-ecran" class:avec-panneau={panneauOuvert && cibles.length} class:seances-reduites={seancesReduites}>
+<div class="salle" class:avec-panneau={panneauOuvert && cibles.length} class:seances-reduites={seancesReduites}>
   {#if listeOuverte}<div class="voile voile-seances" role="presentation" onclick={() => fermerCalque('seances')}></div>{/if}
   <aside
     class="seances"
@@ -400,6 +417,7 @@
   </aside>
 
   <section class="chat">
+    <div class="tete">
     <header class="entete">
       <button class="bouton discret petit mobile" onclick={basculerListe} aria-label="Séances" aria-expanded={listeOuverte}><Icone nom="liste" taille={20} /></button>
       {#if renommer}
@@ -423,6 +441,7 @@
         <span class="nom">{position.nom}</span>
       </div>
     {/if}
+    </div>
 
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
     <div class="fil" bind:this={fil} onscroll={surDefilement} onclick={clicFil} role="log" aria-live="polite">
@@ -467,8 +486,14 @@
       {/if}
     </div>
 
-    <div class="bas">
-      {#if !enBas && messages.length}
+    <div class="bas" class:replie onfocusin={() => ((saisieActive = true), (replie = false))} onfocusout={() => (saisieActive = false)}>
+      {#if replie}
+        <button class="reprendre" onclick={allerEnBas}>
+          <Icone nom="crayon" taille={15} />
+          {qcm ? 'Répondre au QCM' : composeur?.brouillon() ? 'Reprendre ton brouillon' : 'Répondre'}
+          <span aria-hidden="true">↓</span>
+        </button>
+      {:else if !enBas && messages.length}
         <button class="vers-bas" onclick={allerEnBas} aria-label="Aller au dernier message">↓</button>
       {/if}
       {#if qcm}
@@ -775,6 +800,34 @@
     width: 100%;
     margin: 0 auto;
   }
+  /* En lisant plus haut : saisie et QCM repliés en une pastille */
+  .bas.replie {
+    padding-top: 0.3rem;
+    padding-bottom: calc(0.4rem + env(safe-area-inset-bottom));
+  }
+  .bas.replie .qcm,
+  .bas.replie :global(.composeur) {
+    display: none;
+  }
+  .reprendre {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 auto;
+    padding: 0.5rem 1.1rem;
+    min-height: 2.6rem;
+    border: 1px solid var(--bord-fort);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--encre-2);
+    box-shadow: var(--ombre);
+    cursor: pointer;
+    font-size: 0.95rem;
+    animation: apparait 0.15s ease-out;
+  }
+  .reprendre :global(svg) {
+    color: var(--accent);
+  }
   .vers-bas {
     position: absolute;
     top: -3rem;
@@ -878,7 +931,28 @@
     .salle.avec-panneau,
     .salle.seances-reduites.avec-panneau {
       grid-template-columns: minmax(0, 1fr);
-      height: calc(var(--vh-visible, 100dvh) - var(--bas-mobile) - env(safe-area-inset-top));
+      height: auto;
+      min-height: calc(100dvh - var(--bas-mobile));
+    }
+    /* La page défile : en-tête collé en haut, saisie collée en bas, toute la surface pour la conversation */
+    .chat {
+      min-height: inherit;
+    }
+    .tete {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      background: var(--fond);
+    }
+    .fil {
+      overflow: visible;
+      flex: 1 0 auto;
+    }
+    .bas {
+      position: sticky;
+      bottom: var(--bas-mobile);
+      z-index: 4;
+      background: linear-gradient(to top, var(--fond) 75%, color-mix(in srgb, var(--fond) 0%, transparent));
     }
     .mobile {
       display: inline-flex;

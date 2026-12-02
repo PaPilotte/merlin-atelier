@@ -12,7 +12,7 @@
   const plein = $derived(page.url.pathname === '/grimoire');
 </script>
 
-<div class="grimoire" class:plein class:plein-ecran={plein}>
+<div class="grimoire" class:plein>
   <nav class="onglets-g" aria-label="Sections du grimoire">
     {#each onglets as o}
       <a href={o.href} class:actif={actif(o.href)}><Icone nom={o.icone} taille={16} /> {o.libelle}</a>
@@ -63,7 +63,7 @@
       min-height: auto;
     }
     .grimoire.plein {
-      height: calc(var(--vh-visible, 100dvh) - var(--bas-mobile) - env(safe-area-inset-top));
+      height: calc(100dvh - var(--bas-mobile));
     }
     /* Quatre onglets égaux qui tiennent dans la largeur */
     .onglets-g {

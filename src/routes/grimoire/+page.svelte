@@ -18,6 +18,7 @@
   let hierarchique = $state(true);
   let recherche = $state('');
   let feuille = $state<HTMLElement>();
+  let legende = $state(false); // sur téléphone, la légende se replie derrière un « ? »
 
   const etats = ['neuve', 'fragile', 'solide', 'maîtrisée'];
   const basculer = (s: Set<string>, v: string) => {
@@ -96,7 +97,7 @@
       <span class="sep"></span>
       <button class="puce" class:on={duesSeules} onclick={() => (duesSeules = !duesSeules)}>À forger</button>
       <button class="puce" class:on={fantomes} onclick={() => (fantomes = !fantomes)} title="Notions mentionnées mais sans note">Fantômes</button>
-      <button class="puce" class:on={hierarchique} onclick={() => (hierarchique = !hierarchique)} title="Prérequis en haut, conséquences en bas">Hiérarchique</button>
+      <button class="puce" class:on={hierarchique} onclick={() => (hierarchique = !hierarchique)} title="Fondations près du grimoire, chaque cercle un cran de raisonnement plus loin">Par cercles</button>
     </div>
     <button class="bouton petit discret recentrer" onclick={() => graphe?.centrer()} title="Recentrer" aria-label="Recentrer le graphe"><Icone nom="agrandir" taille={16} /></button>
   </div>
@@ -107,7 +108,9 @@
         <div class="vide">Le grimoire est vide. Après la première leçon, Merlin y consignera les notions et leurs liens.</div>
       {:else}
         <Graphe bind:this={graphe} noeuds={data.graphe.noeuds} aretes={data.graphe.aretes} bind:selection {filtre} {hierarchique} surOuvrir={(id) => goto(`/grimoire/n/${id}`)} />
-        <div class="legende muet petit-texte">
+        <button class="ouvrir-legende" onclick={() => (legende = !legende)} aria-expanded={legende} aria-label="Légende">{legende ? '×' : '?'}</button>
+        <div class="legende muet petit-texte" class:ouverte={legende}>
+          <span><i class="fleche">◎</i> fondations au centre</span>
           <span><i class="fleche">→</i> mène à</span>
           <span><i class="jonction">⊕</i> ensemble, impliquent</span>
           <span><i class="due"></i> à forger</span>
@@ -293,6 +296,24 @@
     position: relative;
     min-width: 0;
   }
+  .ouvrir-legende {
+    display: none;
+    place-items: center;
+    position: absolute;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 50%;
+    border: 1px solid var(--bord-fort);
+    background: var(--surface);
+    color: var(--encre-2);
+    font-family: var(--police-titre);
+    font-size: 1.15rem;
+    box-shadow: var(--ombre);
+    cursor: pointer;
+    z-index: 3;
+  }
   .legende {
     position: absolute;
     left: 1rem;
@@ -435,10 +456,17 @@
     }
     .legende {
       left: 0.5rem;
-      right: 0.5rem;
+      right: 3.4rem;
       bottom: 0.5rem;
       gap: 0.4rem 0.8rem;
       font-size: 0.78rem;
+      display: none;
+    }
+    .legende.ouverte {
+      display: flex;
+    }
+    .ouvrir-legende {
+      display: grid;
     }
     .panneau {
       position: absolute;

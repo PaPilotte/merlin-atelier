@@ -48,6 +48,10 @@
   export function joindre(p: { id: string; nom: string; genre: string }) {
     if (!pieces.some((x) => x.id === p.id)) pieces = [...pieces, p];
   }
+  /** Un brouillon attend (texte ou pièce jointe) : le bouton replié le signale */
+  export function brouillon() {
+    return !!texte.trim() || pieces.length > 0;
+  }
   export function focus() {
     zone?.focus();
   }
