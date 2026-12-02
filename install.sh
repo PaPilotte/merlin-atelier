@@ -44,7 +44,23 @@ if [ ! -f .env ]; then
 else
   vert "→ .env existant conservé"
 fi
-set -a; . ./.env; set +a
+# On LIT .env sans l'exécuter (pas de `source`) : une valeur avec espaces, $ ou guillemets
+# est valide pour systemd mais casserait bash. Seules les variables utiles au script sont lues.
+lire_env() {
+  local v
+  v="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1=" .env | tail -n 1 | cut -d= -f2-)" || true
+  v="${v%$'\r'}"
+  case "$v" in
+    \"*\") v="${v#\"}"; v="${v%\"}" ;;
+    \'*\') v="${v#\'}"; v="${v%\'}" ;;
+  esac
+  printf '%s' "$v"
+}
+HERMES_HOME="$(lire_env HERMES_HOME)"
+HERMES_API_KEY="$(lire_env HERMES_API_KEY)"
+INTERNAL_TOKEN="$(lire_env INTERNAL_TOKEN)"
+INTERNAL_PORT="$(lire_env INTERNAL_PORT)"
+PORT="$(lire_env PORT)"
 
 # 4. Service systemd utilisateur
 mkdir -p "$HOME/.config/systemd/user"
