@@ -37,7 +37,7 @@ Message du matin (`rappel`) et revue du dimanche (`info`) : `mcp_atelier_notifie
 Annonce en une ligne, puis fais :
 - état / journal : `systemctl --user status merlin-atelier --no-pager`, `journalctl --user -u merlin-atelier -n 80 --no-pager`
 - redémarrer : `systemctl --user restart merlin-atelier` (préviens : la page se reconnecte seule)
-- mettre à jour : nouveau zip déposé → décompresser par-dessus `~/merlin-atelier` sans écraser `.env`, puis `cd ~/merlin-atelier && ./install.sh`
+- mettre à jour : `cd ~/merlin-atelier && git pull --ff-only && ./install.sh` (dépôt privé PaPilotte/merlin-atelier, clé de déploiement en lecture seule). Ne modifie jamais le code toi-même : `git status` doit rester propre.
 - Jamais afficher les valeurs de `.env` (jetons, clés) ; jamais toucher à Cloudflare.
 
 ## Pièges
