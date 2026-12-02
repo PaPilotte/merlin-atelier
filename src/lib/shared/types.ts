@@ -1,0 +1,133 @@
+// Types partagés entre serveur, navigateur et serveur MCP.
+
+export type EtatForge = 'neuve' | 'fragile' | 'solide' | 'maîtrisée';
+export const ETATS_FORGE: EtatForge[] = ['neuve', 'fragile', 'solide', 'maîtrisée'];
+
+export interface Piege {
+  date: string; // AAAA-MM-JJ (ou '' si absent)
+  contexte: string; // « leçon », « forge »…
+  texte: string;
+}
+
+export interface Notion {
+  slug: string; // nom de fichier sans .md
+  chemin: string; // relatif au grimoire
+  titre: string; // l'affirmation (H1)
+  type: 'notion' | 'fondation' | string;
+  cours: string;
+  seance: string;
+  forge: EtatForge | string;
+  derniereForge: string;
+  prochaineForge: string;
+  /** Chaque groupe = un raisonnement : ces notions, ensemble, impliquent celle-ci. */
+  decouleDe: string[][];
+  meneA: string[];
+  pieges: Piege[];
+  corps: string; // markdown complet (sans frontmatter)
+  explication: string; // texte avant la première section ##
+  lignes: number;
+  modifie: number; // mtime ms
+}
+
+export interface Seance {
+  slug: string;
+  chemin: string;
+  date: string;
+  sujet: string;
+  type: string; // leçon | forge
+  quete: string;
+  notions: string[];
+  retour: string;
+  corps: string;
+  modifie: number;
+}
+
+export interface SectionAccueil {
+  session: string; // « Session 1 · Automne 2026 » ou « Quêtes libres »
+  titre: string; // « MTH1008 · Algèbre linéaire appliquée »
+  code: string; // « MTH1008 » ou le titre
+  notions: string[];
+}
+
+export interface Anomalie {
+  gravite: 'info' | 'attention' | 'erreur';
+  slug?: string;
+  message: string;
+}
+
+export interface ResumeGrimoire {
+  aujourdhui: string;
+  total: number;
+  parEtat: Record<string, number>;
+  dues: Notion[];
+  enRetard: number;
+  parCours: { cours: string; total: number; parEtat: Record<string, number> }[];
+  calendrier: { date: string; n: number }[];
+  piegesRecents: (Piege & { slug: string; titre: string })[];
+  seancesRecentes: Seance[];
+  anomalies: Anomalie[];
+}
+
+export interface Simulation {
+  slug: string;
+  titre: string;
+  description: string;
+  mode: 'composant' | 'html';
+  composant?: string;
+  params?: Record<string, unknown>;
+  html?: string;
+  notions: string[];
+  cree: string; // ISO
+  auteur: string; // merlin | pat
+}
+
+export interface Depot {
+  id: string;
+  nom: string;
+  type: string; // mime
+  genre: 'image' | 'pdf' | 'code' | 'texte' | 'autre';
+  taille: number;
+  chemin: string; // absolu, sur le serveur
+  cheminTexte: string | null; // texte extrait (absolu)
+  extrait: string; // début du texte, pour l'aperçu
+  pages: number | null;
+  note: string;
+  cree: string;
+  lu: number; // 0 / 1 : Merlin l'a-t-il consulté ?
+}
+
+/** Événements poussés au navigateur (SSE) */
+export type Evenement =
+  | { type: 'grimoire'; chemin: string }
+  | { type: 'afficher'; conversation?: string; cible: Cible }
+  | { type: 'qcm'; conversation?: string; question: string; options: string[]; jeNeSaisPas: boolean }
+  | { type: 'progression'; conversation?: string; etape: number; total: number; nom: string }
+  | { type: 'notification'; titre: string; message: string; niveau?: 'info' | 'rappel' | 'alerte' }
+  | { type: 'simulation'; slug: string }
+  | { type: 'depot'; id: string };
+
+export type Cible =
+  | { genre: 'simulation'; slug: string }
+  | { genre: 'notion'; slug: string }
+  | { genre: 'depot'; id: string }
+  | { genre: 'seance'; slug: string }
+  | { genre: 'markdown'; titre: string; contenu: string };
+
+export interface MessageChat {
+  id: number;
+  conversation: string;
+  role: 'user' | 'assistant';
+  contenu: string;
+  outils: { nom: string; resume: string }[];
+  pieces: { id: string; nom: string; genre: string }[];
+  cree: string;
+  statut: 'ok' | 'erreur' | 'interrompu' | 'incomplet';
+}
+
+export interface Conversation {
+  id: string;
+  titre: string;
+  cree: string;
+  maj: string;
+  epinglee: number;
+}

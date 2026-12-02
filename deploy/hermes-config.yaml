@@ -1,0 +1,9 @@
+# À AJOUTER dans $HERMES_HOME/config.yaml (le profil merlin).
+# Fusionne avec ta section mcp_servers existante (moodle…), ne la remplace pas.
+mcp_servers:
+  atelier:
+    command: "node"
+    args: ["/home/pat/merlin-atelier/dist/atelier-mcp.js"]
+    env:
+      ATELIER_INTERNAL_URL: "http://127.0.0.1:8661"
+      ATELIER_INTERNAL_TOKEN: "<même valeur que INTERNAL_TOKEN dans merlin-atelier/.env>"

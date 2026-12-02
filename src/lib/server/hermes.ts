@@ -1,0 +1,302 @@
+// Pont vers la passerelle Hermes du profil merlin (API Responses, conversations nommées, streaming).
+// Chaque conversation de la Salle d'étude = une conversation Hermes « atelier-<id> » = une session Hermes.
+// Le tour tourne côté serveur, indépendamment du navigateur : si le téléphone se verrouille,
+// la réponse de Merlin est quand même reçue et enregistrée.
+import { config } from './config.ts';
+import { db } from './db.ts';
+import { depot, imagePourModele, marquerLu } from './depot.ts';
+import type { MessageChat } from '#lib/shared/types.ts';
+
+export type Trame =
+  | { t: 'debut'; message: number }
+  | { t: 'delta'; texte: string }
+  | { t: 'commentaire'; texte: string }
+  | { t: 'reflexion' }
+  | { t: 'outil'; id: string; nom: string; resume: string }
+  | { t: 'outil_fin'; id: string }
+  | { t: 'fin'; statut: MessageChat['statut']; message: number }
+  | { t: 'erreur'; message: string };
+
+interface Tour {
+  conversation: string;
+  trames: Trame[];
+  abonnes: Set<(t: Trame) => void>;
+  controle: AbortController;
+  fini: boolean;
+}
+
+const g = globalThis as unknown as { __tours?: Map<string, Tour> };
+const tours = (g.__tours ??= new Map());
+
+export function tourEnCours(conversation: string): Tour | undefined {
+  const t = tours.get(conversation);
+  return t && !t.fini ? t : undefined;
+}
+
+export function abonner(conversation: string, f: (t: Trame) => void): (() => void) | null {
+  const t = tours.get(conversation);
+  if (!t) return null;
+  for (const x of t.trames) f(x);
+  if (t.fini) return () => {};
+  t.abonnes.add(f);
+  return () => t.abonnes.delete(f);
+}
+
+export function arreter(conversation: string) {
+  tours.get(conversation)?.controle.abort();
+}
+
+const INSTRUCTIONS =
+  "Canal : l'Atelier, l'interface web de Pat. Le Markdown, les blocs de code et les schémas ASCII s'y affichent bien. " +
+  'Les outils mcp_atelier_* te permettent d’afficher à côté du chat une simulation, une notion, un QCM cliquable ou ta progression ' +
+  '(voir le skill merlin-atelier). Les pièces jointes de Pat sont dans ~/grimoire/depot/ : leurs chemins sont donnés dans son message.';
+
+const NOMS_OUTILS: [RegExp, string][] = [
+  [/^mcp_moodle_/, 'Moodle'],
+  [/^mcp_atelier_/, 'Atelier'],
+  [/google|calendar/i, 'Agenda'],
+  [/^(terminal|shell|bash|execute)/, 'Commande'],
+  [/read_file|file_read|view_file/, 'Lecture'],
+  [/write_file|patch|edit_file|file_write/, 'Écriture'],
+  [/search_files|grep|find/, 'Recherche'],
+  [/^memory/, 'Mémoire'],
+  [/skill/, 'Skill'],
+  [/web_search|web_extract|browser/, 'Web'],
+  [/delegate|subagent/, 'Délégation'],
+  [/session_search/, 'Souvenirs']
+];
+
+function libelleOutil(nom: string): string {
+  for (const [re, l] of NOMS_OUTILS) if (re.test(nom)) return l;
+  return nom.replace(/_/g, ' ');
+}
+
+function resumeArguments(nom: string, args: string): string {
+  let a: Record<string, unknown> = {};
+  try {
+    a = JSON.parse(args || '{}');
+  } catch {
+    return '';
+  }
+  const v = a.command ?? a.path ?? a.file_path ?? a.query ?? a.name ?? a.titre ?? a.slug ?? a.courseId ?? a.action ?? '';
+  const brut = typeof v === 'string' ? v : JSON.stringify(v);
+  const court = brut.replace(/\/home\/[^/]+\//g, '~/');
+  return `${nom.replace(/^mcp_(moodle|atelier)_/, '').replace(/^moodle_/, '')}${court ? ' · ' + court : ''}`.slice(0, 140);
+}
+
+// ─── Conversations ────────────────────────────────────────────────────────
+export function listerConversations() {
+  return db().prepare('SELECT * FROM conversations ORDER BY epinglee DESC, maj DESC LIMIT 200').all();
+}
+
+export function creerConversation(titre = 'Nouvelle séance') {
+  const id = new Date().toISOString().slice(0, 10) + '-' + Math.random().toString(36).slice(2, 8);
+  const maintenant = new Date().toISOString();
+  db().prepare('INSERT INTO conversations (id, titre, cree, maj) VALUES (?, ?, ?, ?)').run(id, titre, maintenant, maintenant);
+  return id;
+}
+
+export function messages(conversation: string): MessageChat[] {
+  return (db().prepare('SELECT * FROM messages WHERE conversation = ? ORDER BY id').all(conversation) as Record<string, string>[]).map(
+    (r) => ({ ...r, outils: JSON.parse(r.outils), pieces: JSON.parse(r.pieces) }) as unknown as MessageChat
+  );
+}
+
+// ─── Un tour de parole ────────────────────────────────────────────────────
+export async function envoyer(conversation: string, texte: string, piecesIds: string[]): Promise<number> {
+  if (tourEnCours(conversation)) throw new Error('Merlin répond déjà dans cette séance.');
+  const d = db();
+  const conv = d.prepare('SELECT * FROM conversations WHERE id = ?').get(conversation) as { titre: string } | undefined;
+  if (!conv) throw new Error('Séance inconnue');
+
+  const pieces = piecesIds.map((id) => depot(id)).filter((p) => !!p);
+  const maintenant = new Date().toISOString();
+  const idUser = Number(
+    d
+      .prepare('INSERT INTO messages (conversation, role, contenu, pieces, cree) VALUES (?, ?, ?, ?, ?)')
+      .run(conversation, 'user', texte, JSON.stringify(pieces.map((p) => ({ id: p.id, nom: p.nom, genre: p.genre }))), maintenant)
+      .lastInsertRowid
+  );
+  if (conv.titre === 'Nouvelle séance' && texte.trim())
+    d.prepare('UPDATE conversations SET titre = ? WHERE id = ?').run(texte.trim().replace(/\s+/g, ' ').slice(0, 64), conversation);
+  d.prepare('UPDATE conversations SET maj = ? WHERE id = ?').run(maintenant, conversation);
+
+  // Construction du message pour Hermes : le texte, la liste des pièces jointes (chemins), et les images en clair.
+  const contenu: Record<string, unknown>[] = [];
+  let lignes = texte;
+  if (pieces.length) {
+    lignes +=
+      '\n\n[Pièces jointes déposées dans l’Atelier]\n' +
+      pieces
+        .map((p) => {
+          const lisible = p.cheminTexte && p.cheminTexte !== p.chemin ? ` — texte extrait : ${p.cheminTexte}` : '';
+          const pages = p.pages ? `, ${p.pages} pages` : '';
+          return `- ${p.nom} (${p.genre}${pages}) : ${p.chemin}${lisible}${p.note ? ` — note de Pat : ${p.note}` : ''}`;
+        })
+        .join('\n');
+  }
+  contenu.push({ type: 'input_text', text: lignes });
+  for (const p of pieces) {
+    if (p.genre === 'image') {
+      const url = await imagePourModele(p.id);
+      if (url) contenu.push({ type: 'input_image', image_url: url });
+    }
+    marquerLu(p.id);
+  }
+
+  const tour: Tour = { conversation, trames: [], abonnes: new Set(), controle: new AbortController(), fini: false };
+  tours.set(conversation, tour);
+  const pousser = (t: Trame) => {
+    tour.trames.push(t);
+    for (const f of tour.abonnes) f(t);
+  };
+  pousser({ t: 'debut', message: idUser });
+  void executer(tour, contenu, pousser);
+  return idUser;
+}
+
+async function executer(tour: Tour, contenu: Record<string, unknown>[], pousser: (t: Trame) => void) {
+  let texte = '';
+  const outils: { nom: string; resume: string }[] = [];
+  let statut: MessageChat['statut'] = 'ok';
+  const commentaires = new Set<string>(); // id des items « commentary » (progression intermédiaire)
+  const fonctions = new Map<string, { nom: string }>();
+
+  try {
+    const rep = await fetch(`${config.hermesUrl}/v1/responses`, {
+      method: 'POST',
+      signal: tour.controle.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        ...(config.hermesKey ? { Authorization: `Bearer ${config.hermesKey}` } : {})
+      },
+      body: JSON.stringify({
+        model: config.hermesModel,
+        conversation: `atelier-${tour.conversation}`,
+        instructions: INSTRUCTIONS,
+        input: [{ role: 'user', content: contenu }],
+        store: true,
+        stream: true
+      })
+    });
+    if (!rep.ok || !rep.body) {
+      const corps = await rep.text().catch(() => '');
+      throw new Error(`Hermes a répondu ${rep.status} ${rep.statusText}${corps ? ' : ' + corps.slice(0, 300) : ''}`);
+    }
+
+    const lecteur = rep.body.pipeThrough(new TextDecoderStream()).getReader();
+    let tampon = '';
+    for (;;) {
+      const { value, done } = await lecteur.read();
+      if (done) break;
+      tampon += value;
+      let fin: number;
+      while ((fin = tampon.indexOf('\n\n')) >= 0) {
+        const bloc = tampon.slice(0, fin);
+        tampon = tampon.slice(fin + 2);
+        const data = bloc
+          .split('\n')
+          .filter((l) => l.startsWith('data:'))
+          .map((l) => l.slice(5).trimStart())
+          .join('\n');
+        if (!data || data === '[DONE]') continue;
+        let e: Record<string, any>;
+        try {
+          e = JSON.parse(data);
+        } catch {
+          continue;
+        }
+        switch (e.type) {
+          case 'response.output_item.added': {
+            const it = e.item ?? {};
+            if (it.type === 'message' && it.phase === 'commentary') commentaires.add(it.id);
+            if (it.type === 'function_call') {
+              const id = it.call_id ?? it.id ?? String(fonctions.size);
+              fonctions.set(id, { nom: it.name });
+              const o = { nom: libelleOutil(it.name ?? ''), resume: resumeArguments(it.name ?? '', it.arguments ?? '') };
+              pousser({ t: 'outil', id, ...o });
+            }
+            if (it.type === 'reasoning') pousser({ t: 'reflexion' });
+            break;
+          }
+          case 'response.output_item.done': {
+            const it = e.item ?? {};
+            if (it.type === 'function_call') {
+              const id = it.call_id ?? it.id;
+              const o = { nom: libelleOutil(it.name ?? ''), resume: resumeArguments(it.name ?? '', it.arguments ?? '') };
+              outils.push(o);
+              pousser({ t: 'outil', id, ...o }); // mise à jour avec les arguments complets
+            }
+            if (it.type === 'function_call_output') pousser({ t: 'outil_fin', id: it.call_id ?? it.id });
+            if (it.type === 'message' && it.phase === 'commentary') {
+              const t = (it.content ?? []).map((c: any) => c.text ?? '').join('');
+              if (t.trim()) pousser({ t: 'commentaire', texte: t });
+            }
+            break;
+          }
+          case 'response.output_text.delta':
+            if (commentaires.has(e.item_id)) break;
+            texte += e.delta ?? '';
+            pousser({ t: 'delta', texte: e.delta ?? '' });
+            break;
+          case 'response.failed':
+            statut = 'erreur';
+            texte ||= e.response?.error?.message ?? 'Le tour a échoué côté Hermes.';
+            break;
+          case 'response.cancelled':
+            statut = 'interrompu';
+            break;
+          case 'response.incomplete':
+            statut = 'incomplet';
+            break;
+          case 'response.completed':
+            if (!texte) {
+              // Certains fournisseurs ne streament pas le texte : on le reprend dans la réponse finale.
+              const out = (e.response?.output ?? []) as any[];
+              texte = out
+                .filter((o) => o.type === 'message' && o.phase !== 'commentary')
+                .flatMap((o) => o.content ?? [])
+                .map((c: any) => c.text ?? '')
+                .join('');
+              if (texte) pousser({ t: 'delta', texte });
+            }
+            if (e.response?.status === 'incomplete') statut = 'incomplet';
+            break;
+        }
+      }
+    }
+  } catch (err) {
+    if (tour.controle.signal.aborted) statut = 'interrompu';
+    else {
+      statut = 'erreur';
+      const m = (err as Error).message;
+      const conseil = /ECONNREFUSED|fetch failed/.test(m + String((err as any).cause ?? ''))
+        ? ` La passerelle Hermes ne répond pas sur ${config.hermesUrl}. Est-ce que « merlin gateway » tourne, avec API_SERVER_ENABLED=true ?`
+        : '';
+      pousser({ t: 'erreur', message: m + conseil });
+      texte ||= `⚠️ ${m}${conseil}`;
+    }
+  }
+
+  const id = Number(
+    db()
+      .prepare('INSERT INTO messages (conversation, role, contenu, outils, cree, statut) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(tour.conversation, 'assistant', texte, JSON.stringify(outils), new Date().toISOString(), statut).lastInsertRowid
+  );
+  db().prepare('UPDATE conversations SET maj = ? WHERE id = ?').run(new Date().toISOString(), tour.conversation);
+  tour.fini = true;
+  pousser({ t: 'fin', statut, message: id });
+  tour.abonnes.clear();
+  // on garde les trames quelques minutes pour un navigateur qui se reconnecte
+  setTimeout(() => tours.get(tour.conversation) === tour && tours.delete(tour.conversation), 5 * 60_000);
+}
+
+export async function etatHermes(): Promise<{ ok: boolean; detail: string }> {
+  try {
+    const r = await fetch(`${config.hermesUrl}/health`, { signal: AbortSignal.timeout(2500) });
+    return { ok: r.ok, detail: r.ok ? 'Passerelle joignable' : `HTTP ${r.status}` };
+  } catch (e) {
+    return { ok: false, detail: `Injoignable (${config.hermesUrl}) : ${(e as Error).message}` };
+  }
+}

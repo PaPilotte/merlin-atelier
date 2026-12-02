@@ -1,0 +1,13 @@
+# Extrait à fusionner dans la configuration de ton tunnel (souvent /etc/cloudflared/config.yml
+# ou ~/.cloudflared/config.yml). Remplace le nom d'hôte par le tien.
+# Si ton tunnel est géré depuis le tableau de bord Cloudflare (« remotely-managed »), ajoute plutôt
+# un « Public Hostname » : Service = HTTP, URL = 127.0.0.1:8660.
+ingress:
+  - hostname: merlin.exemple.com
+    service: http://127.0.0.1:8660
+    originRequest:
+      # le flux en direct (SSE) et les longues réponses de Merlin ne doivent pas être coupés
+      keepAliveTimeout: 5m
+  # … tes autres règles …
+  - service: http_status:404
+# NE PAS exposer le port 8661 (pont MCP interne) ni 8642 (passerelle Hermes).

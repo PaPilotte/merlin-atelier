@@ -1,0 +1,142 @@
+// API interne pour le serveur MCP de Merlin. Écoute UNIQUEMENT sur 127.0.0.1:INTERNAL_PORT,
+// un port que le tunnel Cloudflare n'expose pas, et exige le jeton partagé INTERNAL_TOKEN.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { config } from './config.ts';
+import { emettre } from './bus.ts';
+import { db } from './db.ts';
+import { enregistrerSimulation, listerSimulations, lireSimulation } from './simulations.ts';
+import { depot, imagePourModele, listerDepots, marquerLu } from './depot.ts';
+import { resume, notion } from './grimoire.ts';
+import { COMPOSANTS } from '#lib/shared/composants.ts';
+import type { Cible, Evenement } from '#lib/shared/types.ts';
+
+const g = globalThis as unknown as { __atelierInterne?: http.Server };
+
+function egal(a: string, b: string) {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+async function corps(req: http.IncomingMessage): Promise<any> {
+  let n = 0;
+  const morceaux: Buffer[] = [];
+  for await (const c of req) {
+    n += c.length;
+    if (n > 2_000_000) throw new Error('Corps trop gros');
+    morceaux.push(c);
+  }
+  const s = Buffer.concat(morceaux).toString('utf8');
+  return s ? JSON.parse(s) : {};
+}
+
+function lien(chemin: string) {
+  return config.origin ? `${config.origin}${chemin}` : chemin;
+}
+
+export function notifier(titre: string, message: string, niveau: 'info' | 'rappel' | 'alerte' = 'info') {
+  db().prepare('INSERT INTO notifications (titre, message, niveau, cree) VALUES (?, ?, ?, ?)').run(titre, message, niveau, new Date().toISOString());
+  emettre({ type: 'notification', titre, message, niveau });
+}
+
+async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
+  const p = url.pathname;
+  const m = req.method;
+  if (m === 'GET' && p === '/composants') return Object.values(COMPOSANTS);
+  if (m === 'GET' && p === '/simulations')
+    return listerSimulations().map((s) => ({ slug: s.slug, titre: s.titre, mode: s.mode, composant: s.composant, notions: s.notions, cree: s.cree, url: lien(`/simulations/${s.slug}`) }));
+  if (m === 'GET' && p.startsWith('/simulations/')) {
+    const s = lireSimulation(p.split('/')[2]);
+    if (!s) throw Object.assign(new Error('Simulation introuvable'), { code: 404 });
+    return s;
+  }
+  if (m === 'POST' && p === '/simulations') {
+    const b = await corps(req);
+    const s = await enregistrerSimulation({ ...b, auteur: 'merlin' });
+    if (b.afficher !== false) emettre({ type: 'afficher', conversation: b.conversation, cible: { genre: 'simulation', slug: s.slug } });
+    return { slug: s.slug, url: lien(`/simulations/${s.slug}`), affichee: b.afficher !== false };
+  }
+  if (m === 'POST' && p === '/afficher') {
+    const b = await corps(req);
+    const cible = b.cible as Cible;
+    if (!cible?.genre) throw new Error('cible.genre requis');
+    if (cible.genre === 'notion' && !notion(cible.slug)) throw new Error(`Notion « ${cible.slug} » introuvable dans ~/grimoire/notions`);
+    if (cible.genre === 'simulation' && !lireSimulation(cible.slug)) throw new Error(`Simulation « ${cible.slug} » introuvable`);
+    emettre({ type: 'afficher', conversation: b.conversation, cible });
+    return { ok: true };
+  }
+  if (m === 'POST' && p === '/qcm') {
+    const b = await corps(req);
+    if (!b.question || !Array.isArray(b.options) || b.options.length < 2) throw new Error('question et au moins 2 options requises');
+    emettre({ type: 'qcm', conversation: b.conversation, question: b.question, options: b.options.slice(0, 6), jeNeSaisPas: b.je_ne_sais_pas !== false } as Evenement);
+    return { ok: true, note: 'Pat répondra dans le chat sous la forme « B · 70% · sa pensée ».' };
+  }
+  if (m === 'POST' && p === '/progression') {
+    const b = await corps(req);
+    emettre({ type: 'progression', conversation: b.conversation, etape: Number(b.etape), total: Number(b.total), nom: String(b.nom ?? '') });
+    return { ok: true };
+  }
+  if (m === 'POST' && p === '/notification') {
+    const b = await corps(req);
+    notifier(String(b.titre ?? 'Merlin'), String(b.message ?? ''), b.niveau);
+    return { ok: true };
+  }
+  if (m === 'GET' && p === '/depots') {
+    const depuis = url.searchParams.get('depuis') ?? '';
+    const nonLus = url.searchParams.get('non_lus') === '1';
+    return listerDepots(100)
+      .filter((d) => (!depuis || d.cree >= depuis) && (!nonLus || !d.lu))
+      .map(({ extrait, ...d }) => ({ ...d, apercu: extrait.slice(0, 200) }));
+  }
+  if (m === 'GET' && /^\/depots\/[^/]+\/image$/.test(p)) {
+    const url = await imagePourModele(p.split('/')[2]);
+    if (!url) throw Object.assign(new Error("Pas une image du dépôt"), { code: 404 });
+    marquerLu(p.split('/')[2]);
+    return { mime: 'image/jpeg', base64: url.slice(url.indexOf(',') + 1) };
+  }
+  if (m === 'GET' && p.startsWith('/depots/')) {
+    const d = depot(p.split('/')[2]);
+    if (!d) throw Object.assign(new Error('Pièce introuvable'), { code: 404 });
+    marquerLu(d.id);
+    const debut = Number(url.searchParams.get('debut') ?? 0);
+    const texte = d.cheminTexte && fs.existsSync(d.cheminTexte) ? fs.readFileSync(d.cheminTexte, 'utf8') : '';
+    return { ...d, texte: texte.slice(debut, debut + 40_000), longueur: texte.length };
+  }
+  if (m === 'GET' && p === '/etat') {
+    const r = resume();
+    return {
+      aujourdhui: r.aujourdhui,
+      total: r.total,
+      parEtat: r.parEtat,
+      dues: r.dues.map((n) => ({ slug: n.slug, titre: n.titre, forge: n.forge, prochaine: n.prochaineForge })),
+      anomalies: r.anomalies.filter((a) => a.gravite !== 'info').slice(0, 20)
+    };
+  }
+  throw Object.assign(new Error('Route inconnue'), { code: 404 });
+}
+
+export function demarrerInterne() {
+  if (g.__atelierInterne) return;
+  if (!config.internalToken || config.internalToken.length < 16) {
+    console.warn('[atelier] INTERNAL_TOKEN absent ou trop court (≥ 16 caractères) : le pont MCP est désactivé.');
+    return;
+  }
+  const srv = http.createServer(async (req, res) => {
+    const envoyer = (code: number, v: unknown) => {
+      res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(v));
+    };
+    const auth = req.headers.authorization ?? '';
+    if (!egal(auth, `Bearer ${config.internalToken}`)) return envoyer(401, { erreur: 'jeton interne invalide' });
+    try {
+      envoyer(200, await router(req, new URL(req.url ?? '/', 'http://interne')));
+    } catch (e) {
+      envoyer((e as { code?: number }).code ?? 400, { erreur: (e as Error).message });
+    }
+  });
+  srv.on('error', (e) => console.error('[atelier] API interne :', e.message));
+  srv.listen(config.internalPort, '127.0.0.1', () => console.log(`[atelier] pont MCP sur 127.0.0.1:${config.internalPort}`));
+  g.__atelierInterne = srv;
+}

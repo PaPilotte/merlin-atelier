@@ -1,0 +1,505 @@
+/* L'Atelier de Merlin — parchemin le jour, nuit de Brocéliande le soir. */
+:root {
+  --fond: #f6f1e7;
+  --fond-2: #efe8da;
+  --surface: #fffcf6;
+  --surface-2: #f8f3ea;
+  --bord: #e2d8c5;
+  --bord-fort: #cbbd9f;
+  --encre: #231f1a;
+  --encre-2: #5b5245;
+  --encre-3: #8a7f6e;
+  --accent: #5b4bc4;
+  --accent-doux: #ebe7fb;
+  --accent-encre: #3d2f9e;
+  --sur-accent: #ffffff;
+  --or: #b07d12;
+  --or-doux: #fbf0d4;
+  --danger: #b3372b;
+  --danger-doux: #fbe6e3;
+  --ok: #2f7a4f;
+
+  /* états de forge */
+  --f-neuve: #6b7fa3;
+  --f-neuve-doux: #e5eaf4;
+  --f-fragile: #c4622d;
+  --f-fragile-doux: #fbe8dc;
+  --f-solide: #2f8a5b;
+  --f-solide-doux: #def3e7;
+  --f-maitrisee: #8a5cc4;
+  --f-maitrisee-doux: #efe5fb;
+  --f-fantome: #b5ab99;
+
+  --code-fond: #2a2622;
+  --code-encre: #f3ece0;
+
+  --ombre: 0 1px 2px rgb(60 40 10 / 0.06), 0 4px 16px rgb(60 40 10 / 0.06);
+  --ombre-forte: 0 8px 40px rgb(30 20 5 / 0.18);
+  --r: 10px;
+  --r-petit: 6px;
+  --police: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --police-titre: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --police-mono: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --fond: #12141c;
+    --fond-2: #181b26;
+    --surface: #1c1f2b;
+    --surface-2: #232736;
+    --bord: #2e3345;
+    --bord-fort: #424964;
+    --encre: #ece8f4;
+    --encre-2: #b4b0c4;
+    --encre-3: #7f7c93;
+    --accent: #9d8ff0;
+    --accent-doux: #2a2650;
+    --accent-encre: #c7befa;
+    --sur-accent: #14111f;
+    --or: #f0c674;
+    --or-doux: #3a3020;
+    --danger: #f08a7e;
+    --danger-doux: #3b2224;
+    --ok: #6fd39a;
+    --f-neuve: #8fa3c8;
+    --f-neuve-doux: #252c3e;
+    --f-fragile: #f0915a;
+    --f-fragile-doux: #3a2820;
+    --f-solide: #5fd08f;
+    --f-solide-doux: #1f3529;
+    --f-maitrisee: #c09af5;
+    --f-maitrisee-doux: #30254a;
+    --f-fantome: #5b5f73;
+    --code-fond: #0d0f15;
+    --code-encre: #e6e3ee;
+    --ombre: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
+    --ombre-forte: 0 8px 40px rgb(0 0 0 / 0.5);
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --fond: #12141c;
+  --fond-2: #181b26;
+  --surface: #1c1f2b;
+  --surface-2: #232736;
+  --bord: #2e3345;
+  --bord-fort: #424964;
+  --encre: #ece8f4;
+  --encre-2: #b4b0c4;
+  --encre-3: #7f7c93;
+  --accent: #9d8ff0;
+  --accent-doux: #2a2650;
+  --accent-encre: #c7befa;
+  --sur-accent: #14111f;
+  --or: #f0c674;
+  --or-doux: #3a3020;
+  --danger: #f08a7e;
+  --danger-doux: #3b2224;
+  --ok: #6fd39a;
+  --f-neuve: #8fa3c8;
+  --f-neuve-doux: #252c3e;
+  --f-fragile: #f0915a;
+  --f-fragile-doux: #3a2820;
+  --f-solide: #5fd08f;
+  --f-solide-doux: #1f3529;
+  --f-maitrisee: #c09af5;
+  --f-maitrisee-doux: #30254a;
+  --f-fantome: #5b5f73;
+  --code-fond: #0d0f15;
+  --code-encre: #e6e3ee;
+  --ombre: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 16px rgb(0 0 0 / 0.25);
+  --ombre-forte: 0 8px 40px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+body {
+  background: var(--fond);
+  color: var(--encre);
+  font: 15px/1.55 var(--police);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+a {
+  color: var(--accent-encre);
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--police-titre);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  margin: 0 0 0.5em;
+}
+h1 {
+  font-size: 1.7rem;
+}
+h2 {
+  font-size: 1.25rem;
+}
+h3 {
+  font-size: 1.05rem;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+/* ─── Composants de base ─────────────────────────────────────────────── */
+.carte {
+  background: var(--surface);
+  border: 1px solid var(--bord);
+  border-radius: var(--r);
+  box-shadow: var(--ombre);
+}
+.bouton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.45em 0.9em;
+  border-radius: var(--r-petit);
+  border: 1px solid var(--bord-fort);
+  background: var(--surface);
+  cursor: pointer;
+  text-decoration: none;
+  color: var(--encre);
+  font-size: 0.92rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s;
+}
+.bouton:hover {
+  background: var(--surface-2);
+  border-color: var(--encre-3);
+}
+.bouton.principal {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--sur-accent);
+}
+.bouton.principal:hover {
+  filter: brightness(1.08);
+}
+.bouton.discret {
+  border-color: transparent;
+  background: transparent;
+}
+.bouton.discret:hover {
+  background: var(--fond-2);
+}
+.bouton.danger {
+  color: var(--danger);
+}
+.bouton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.bouton.petit {
+  padding: 0.25em 0.6em;
+  font-size: 0.85rem;
+}
+.champ {
+  width: 100%;
+  padding: 0.5em 0.7em;
+  border-radius: var(--r-petit);
+  border: 1px solid var(--bord-fort);
+  background: var(--surface);
+}
+.champ:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.etiquette {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.1em 0.55em;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 550;
+  background: var(--fond-2);
+  color: var(--encre-2);
+  white-space: nowrap;
+}
+.forge-neuve {
+  --c: var(--f-neuve);
+  --cd: var(--f-neuve-doux);
+}
+.forge-fragile {
+  --c: var(--f-fragile);
+  --cd: var(--f-fragile-doux);
+}
+.forge-solide {
+  --c: var(--f-solide);
+  --cd: var(--f-solide-doux);
+}
+.forge-maîtrisée,
+.forge-maitrisee {
+  --c: var(--f-maitrisee);
+  --cd: var(--f-maitrisee-doux);
+}
+.etiquette.forge {
+  background: var(--cd, var(--fond-2));
+  color: var(--c, var(--encre-2));
+}
+.etiquette.forge::before {
+  content: '';
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 50%;
+  background: currentColor;
+}
+.muet {
+  color: var(--encre-3);
+}
+.petit-texte {
+  font-size: 0.85rem;
+}
+.mono {
+  font-family: var(--police-mono);
+  font-size: 0.88em;
+}
+.vide {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--encre-3);
+}
+.ligne {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.espace {
+  flex: 1;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+kbd {
+  font-family: var(--police-mono);
+  font-size: 0.75em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--bord-fort);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--encre-2);
+}
+
+/* ─── Prose (Markdown) ───────────────────────────────────────────────── */
+.prose {
+  overflow-wrap: anywhere;
+}
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose > :last-child {
+  margin-bottom: 0;
+}
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote,
+.prose table,
+.prose .bloc-code {
+  margin: 0 0 0.75em;
+}
+.prose ul,
+.prose ol {
+  padding-left: 1.3em;
+}
+.prose li + li {
+  margin-top: 0.15em;
+}
+.prose h1,
+.prose h2,
+.prose h3 {
+  margin: 1.1em 0 0.45em;
+}
+.prose h1 {
+  font-size: 1.4rem;
+}
+.prose h2 {
+  font-size: 1.15rem;
+}
+.prose h3 {
+  font-size: 1rem;
+}
+.prose blockquote {
+  border-left: 3px solid var(--bord-fort);
+  padding: 0.1em 0 0.1em 0.9em;
+  color: var(--encre-2);
+}
+.prose code {
+  font-family: var(--police-mono);
+  font-size: 0.88em;
+  background: var(--fond-2);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+.prose table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+  font-size: 0.92em;
+}
+.prose th,
+.prose td {
+  border: 1px solid var(--bord);
+  padding: 0.35em 0.6em;
+  text-align: left;
+}
+.prose th {
+  background: var(--surface-2);
+}
+.prose hr {
+  border: none;
+  border-top: 1px solid var(--bord);
+  margin: 1.2em 0;
+}
+.prose img {
+  max-width: 100%;
+  border-radius: var(--r-petit);
+}
+.bloc-code {
+  position: relative;
+  background: var(--code-fond);
+  color: var(--code-encre);
+  border-radius: var(--r-petit);
+}
+.bloc-code pre {
+  margin: 0;
+  padding: 0.8em 1em;
+  overflow-x: auto;
+  font-family: var(--police-mono);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.bloc-code code {
+  background: none !important;
+  padding: 0 !important;
+  font-size: inherit !important;
+}
+.bloc-code.ascii {
+  background: var(--surface-2);
+  color: var(--encre);
+  border: 1px solid var(--bord);
+}
+.bloc-code .lang {
+  position: absolute;
+  top: 0.35em;
+  right: 2.4em;
+  font-size: 0.7rem;
+  opacity: 0.55;
+  font-family: var(--police-mono);
+}
+.bloc-code .copier {
+  position: absolute;
+  top: 0.25em;
+  right: 0.35em;
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.4;
+  cursor: pointer;
+  font-size: 0.9rem;
+  padding: 0.2em 0.4em;
+}
+.bloc-code:hover .copier {
+  opacity: 0.85;
+}
+a.wl {
+  color: var(--accent-encre);
+  background: var(--accent-doux);
+  padding: 0 0.3em;
+  border-radius: 4px;
+  text-decoration: none;
+}
+a.wl:hover {
+  text-decoration: underline;
+}
+a.wl.fantome {
+  background: transparent;
+  color: var(--encre-3);
+  border: 1px dashed var(--f-fantome);
+}
+
+/* coloration syntaxique (sur fond sombre) */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in {
+  color: #c4a7ff;
+}
+.hljs-string,
+.hljs-attr,
+.hljs-template-tag {
+  color: #a8e6a3;
+}
+.hljs-number,
+.hljs-literal {
+  color: #ffc58a;
+}
+.hljs-comment {
+  color: #8d8a9c;
+  font-style: italic;
+}
+.hljs-title,
+.hljs-function .hljs-title,
+.hljs-title.function_ {
+  color: #8fd0ff;
+}
+.hljs-type,
+.hljs-class .hljs-title {
+  color: #ffd68a;
+}
+.hljs-meta {
+  color: #ff9db0;
+}
+.hljs-variable,
+.hljs-params {
+  color: #f3ece0;
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 15.5px;
+  }
+  h1 {
+    font-size: 1.4rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

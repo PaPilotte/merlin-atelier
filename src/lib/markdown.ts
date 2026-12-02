@@ -1,0 +1,153 @@
+// Rendu Markdown commun (serveur + navigateur). Le HTML brut est ÉCHAPPÉ (le texte vient de Merlin
+// ou de fichiers) et les liens sont filtrés : aucune injection de script possible.
+import { Marked, type Tokens } from 'marked';
+import hljs from 'highlight.js/lib/core';
+import python from 'highlight.js/lib/languages/python';
+import c from 'highlight.js/lib/languages/c';
+import cpp from 'highlight.js/lib/languages/cpp';
+import javascript from 'highlight.js/lib/languages/javascript';
+import typescript from 'highlight.js/lib/languages/typescript';
+import bash from 'highlight.js/lib/languages/bash';
+import json from 'highlight.js/lib/languages/json';
+import yaml from 'highlight.js/lib/languages/yaml';
+import vhdl from 'highlight.js/lib/languages/vhdl';
+import verilog from 'highlight.js/lib/languages/verilog';
+import java from 'highlight.js/lib/languages/java';
+import x86asm from 'highlight.js/lib/languages/x86asm';
+import markdown from 'highlight.js/lib/languages/markdown';
+import sql from 'highlight.js/lib/languages/sql';
+
+for (const [n, l] of Object.entries({ python, c, cpp, javascript, typescript, bash, json, yaml, vhdl, verilog, java, x86asm, markdown, sql }))
+  hljs.registerLanguage(n, l);
+hljs.registerAliases(['py'], { languageName: 'python' });
+hljs.registerAliases(['js'], { languageName: 'javascript' });
+hljs.registerAliases(['ts'], { languageName: 'typescript' });
+hljs.registerAliases(['sh', 'shell'], { languageName: 'bash' });
+hljs.registerAliases(['asm', 'nasm'], { languageName: 'x86asm' });
+hljs.registerAliases(['md'], { languageName: 'markdown' });
+
+export function echapper(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+function urlSure(href: string): string | null {
+  const h = href.trim();
+  if (/^(https?:|mailto:)/i.test(h)) return h;
+  if (/^[/#?]/.test(h) && !h.startsWith('//')) return h;
+  if (/^[\w./-]+$/.test(h) && !/^\w+:/.test(h)) return h;
+  return null;
+}
+
+export function slugLien(l: string): string {
+  return l
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export interface OptionsRendu {
+  /** slugs existants : les liens vers une note absente sont marqués « fantôme » */
+  existants?: Set<string>;
+  /** slug → titre : un [[slug]] sans alias affiche le titre de la notion */
+  titres?: Record<string, string>;
+}
+
+function creer(opts: OptionsRendu) {
+  const m = new Marked({ gfm: true, breaks: true });
+  m.use({
+    extensions: [
+      {
+        name: 'wikilien',
+        level: 'inline',
+        start: (src: string) => src.indexOf('[['),
+        tokenizer(src: string) {
+          const r = /^\[\[([^\]|#]+)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]/.exec(src);
+          if (r) return { type: 'wikilien', raw: r[0], cible: r[1].trim(), alias: (r[3] ?? r[1]).trim() };
+        },
+        renderer(t: Tokens.Generic) {
+          const brut = t.cible as string;
+          const fichiers: Record<string, string> = { apprenti: '/memoire?f=apprenti.md', ajustements: '/memoire?f=ajustements.md', ACCUEIL: '/grimoire/carte' };
+          if (fichiers[brut]) return `<a class="wl" href="${fichiers[brut]}">${echapper(t.alias as string)}</a>`;
+          const exact = opts.existants?.has(brut);
+          const slug = exact ? brut : slugLien(brut);
+          const absent = opts.existants && !exact && !opts.existants.has(slug);
+          const sansAlias = t.alias === t.cible;
+          const texte = sansAlias && opts.titres?.[slug] ? opts.titres[slug] : (t.alias as string);
+          return `<a class="wl${absent ? ' fantome' : ''}" href="/grimoire/n/${encodeURIComponent(slug)}" data-slug="${echapper(slug)}" title="${echapper(slug)}">${echapper(texte)}</a>`;
+        }
+      }
+    ],
+    renderer: {
+      html(t: Tokens.HTML | Tokens.Tag) {
+        return echapper(t.text);
+      },
+      link(t: Tokens.Link) {
+        const href = urlSure(t.href);
+        const texte = this.parser.parseInline(t.tokens);
+        if (!href) return texte;
+        const ext = /^https?:/i.test(href);
+        return `<a href="${echapper(href)}"${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${texte}</a>`;
+      },
+      image(t: Tokens.Image) {
+        const href = urlSure(t.href);
+        if (!href || /^https?:/i.test(href)) return echapper(t.text || '');
+        return `<img src="${echapper(href)}" alt="${echapper(t.text)}" loading="lazy">`;
+      },
+      code(t: Tokens.Code) {
+        const lang = (t.lang ?? '').trim().split(/\s/)[0].toLowerCase();
+        let corps: string;
+        if (lang && hljs.getLanguage(lang)) corps = hljs.highlight(t.text, { language: lang, ignoreIllegals: true }).value;
+        else corps = echapper(t.text);
+        const ascii = !lang || lang === 'text' || lang === 'txt' || lang === 'ascii';
+        return `<div class="bloc-code${ascii ? ' ascii' : ''}">${lang && !ascii ? `<span class="lang">${echapper(lang)}</span>` : ''}<button class="copier" type="button" data-copier aria-label="Copier">⧉</button><pre><code>${corps}</code></pre></div>`;
+      }
+    }
+  });
+  return m;
+}
+
+const cache = new Map<string, Marked>();
+export function rendre(md: string, opts: OptionsRendu = {}): string {
+  const simple = !opts.existants && !opts.titres;
+  let m = simple ? cache.get('_') : undefined;
+  if (!m) m = creer(opts);
+  if (simple) cache.set('_', m);
+  return m.parse(md ?? '', { async: false }) as string;
+}
+
+// ─── Lecture du format de Merlin ──────────────────────────────────────────
+/** « B · 70% · ma pensée » → réponse, confiance, pensée */
+export function lirePensee(t: string): { reponse: string; confiance: number | null; pensee: string } | null {
+  const fin = /^([\s\S]*?)\s*·\s*(\d{1,3})\s*%\s*$/.exec(t);
+  if (fin && !/^\s*[A-Ea-e]\s*·/.test(t)) return { reponse: '', confiance: Math.min(100, Number(fin[2])), pensee: fin[1].trim() };
+  const m = /^\s*([A-Ea-e]|[^·\n]{1,24}?)\s*·\s*(\d{1,3})\s*%\s*(?:·\s*([\s\S]*))?$/.exec(t);
+  if (!m) return null;
+  return { reponse: m[1].trim(), confiance: Math.min(100, Number(m[2])), pensee: (m[3] ?? '').trim() };
+}
+
+/** Dernière position « 📍 3/7 · étape » dans un texte */
+export function lirePosition(t: string): { etape: number; total: number; nom: string } | null {
+  const tous = [...t.matchAll(/📍\s*(\d+)\s*\/\s*(\d+)\s*(?:·\s*([^\n]+))?/g)];
+  const d = tous.at(-1);
+  return d ? { etape: Number(d[1]), total: Number(d[2]), nom: (d[3] ?? '').replace(/[*_`]/g, '').trim() } : null;
+}
+
+/** QCM écrit dans le texte : au moins 3 lignes « A. … », « B) … » consécutives */
+export function lireQcm(t: string): { lettre: string; texte: string }[] | null {
+  const lignes = t.split('\n');
+  let meilleur: { lettre: string; texte: string }[] = [];
+  let courant: { lettre: string; texte: string }[] = [];
+  for (const l of lignes) {
+    const m = /^\s*(?:[-*]\s*)?\**\(?([A-F])[.)]\**\s+(.+?)\s*$/.exec(l);
+    if (m && m[1].charCodeAt(0) - 65 === courant.length) courant.push({ lettre: m[1], texte: m[2].replace(/\*\*/g, '') });
+    else if (m && m[1] === 'A') courant = [{ lettre: 'A', texte: m[2] }];
+    else if (l.trim()) {
+      if (courant.length > meilleur.length) meilleur = courant;
+      courant = [];
+    }
+  }
+  if (courant.length > meilleur.length) meilleur = courant;
+  return meilleur.length >= 3 ? meilleur : null;
+}

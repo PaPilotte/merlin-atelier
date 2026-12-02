@@ -1,0 +1,21 @@
+# Service systemd UTILISATEUR (tourne sous le même compte que Hermes).
+# Installation : voir README (install.sh le fait pour toi).
+#   cp deploy/merlin-atelier.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now merlin-atelier
+#   sudo loginctl enable-linger $USER   # pour qu'il tourne sans session ouverte
+[Unit]
+Description=L'Atelier de Merlin (interface web)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/merlin-atelier
+EnvironmentFile=%h/merlin-atelier/.env
+ExecStart=/usr/bin/env node build/index.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

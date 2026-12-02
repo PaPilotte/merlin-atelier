@@ -1,0 +1,10 @@
+{
+  "name": "L'Atelier de Merlin",
+  "short_name": "Atelier",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#12141c",
+  "theme_color": "#12141c",
+  "lang": "fr",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

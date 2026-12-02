@@ -1,0 +1,43 @@
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from './config.ts';
+
+// SQLite = index et historique d'affichage SEULEMENT. La vérité reste dans les fichiers Markdown
+// (grimoire) et dans Hermes (sessions). Effacer ce fichier ne fait rien perdre d'essentiel.
+const g = globalThis as unknown as { __atelierDb?: Database.Database };
+
+export function db(): Database.Database {
+  if (g.__atelierDb) return g.__atelierDb;
+  fs.mkdirSync(config.data, { recursive: true });
+  const d = new Database(path.join(config.data, 'atelier.db'));
+  d.pragma('journal_mode = WAL');
+  d.pragma('foreign_keys = ON');
+  d.exec(`
+    CREATE TABLE IF NOT EXISTS conversations (
+      id TEXT PRIMARY KEY, titre TEXT NOT NULL, cree TEXT NOT NULL, maj TEXT NOT NULL,
+      epinglee INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      role TEXT NOT NULL, contenu TEXT NOT NULL, outils TEXT NOT NULL DEFAULT '[]',
+      pieces TEXT NOT NULL DEFAULT '[]', cree TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'ok'
+    );
+    CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation, id);
+    CREATE TABLE IF NOT EXISTS depots (
+      id TEXT PRIMARY KEY, nom TEXT NOT NULL, type TEXT NOT NULL, genre TEXT NOT NULL,
+      taille INTEGER NOT NULL, chemin TEXT NOT NULL, chemin_texte TEXT, extrait TEXT NOT NULL DEFAULT '',
+      pages INTEGER, note TEXT NOT NULL DEFAULT '', cree TEXT NOT NULL, lu INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, message TEXT NOT NULL,
+      niveau TEXT NOT NULL DEFAULT 'info', cree TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(
+      genre UNINDEXED, ref UNINDEXED, titre, contenu, tokenize = 'unicode61 remove_diacritics 2'
+    );
+  `);
+  g.__atelierDb = d;
+  return d;
+}
