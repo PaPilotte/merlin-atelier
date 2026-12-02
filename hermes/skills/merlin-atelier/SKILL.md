@@ -1,7 +1,7 @@
 ---
 name: merlin-atelier
 description: Se servir de l'Atelier, l'interface web de Pat — simulation, notion, QCM cliquable ou progression affichés à côté du chat ; photos, PDF et code déposés ; boîte de messages ; entretien du service. À charger quand un message arrive par l'Atelier, quand une idée gagne à être manipulée, ou quand Pat parle d'un fichier déposé.
-version: 0.2.0
+version: 0.3.0
 author: Merlin
 license: MIT
 metadata:
@@ -21,8 +21,14 @@ Un tableau à côté du chat, et un dépôt pour les feuilles de Pat. La règle 
 - HTML libre en dernier recours ; vérifie ton code, Pat ne débogue pas tes simulations.
 - Toujours `notions: [slugs]`. Corriger = rappeler `simulation_creer` avec le même `slug`.
 
+## Maths (LaTeX, rendu par KaTeX)
+- `$…$` dans la phrase ; `$$…$$` seul sur ses lignes pour une équation, une matrice, un calcul.
+- Matrice `\begin{bmatrix} a & b \\ c & d \end{bmatrix}` ; déterminant `vmatrix` ; augmentée `\left[\begin{array}{cc|c} … \end{array}\right]` ; système `cases` ; calcul pas à pas `aligned` avec `&=`.
+- Pas de LaTeX dans les titres de notions ou de séances (Unicode : det(A), λ, Aᵀ). Un montant : « 20 $ », avec l'espace.
+
 ## QCM et progression
-- Sondage : `mcp_atelier_qcm`, une question à la fois, 4 options (+ « je ne sais pas » ajouté d'office). Réponse : `B · 70% · pensée`, ou `pensée · 70%`.
+- Sondage : `mcp_atelier_qcm`, une question à la fois, 4 options (+ « je ne sais pas » ajouté d'office). Réponse : `B · 70% · pensée`.
+- `confiance: false` quand la confiance n'apporte rien (rappel de vocabulaire, préférence) : réponse `B · pensée`.
 - L'Atelier lit déjà tes lignes `📍 3/7 · étape` et tes listes `A. … B. … C. …` : écrire comme d'habitude suffit.
 
 ## Ce que Pat dépose

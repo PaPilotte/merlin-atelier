@@ -1,6 +1,6 @@
 {
   "name": "merlin-atelier",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "L'Atelier de Merlin : interface web du mentor Merlin (grimoire vivant, salle d'étude, simulations, dépôt).",
@@ -44,6 +44,7 @@
     "gray-matter": "^4.0.3",
     "highlight.js": "^11.12.0",
     "jose": "^6.2.19",
+    "katex": "^0.16.47",
     "marked": "^18.4.0",
     "sharp": "^0.35.6",
     "unpdf": "^2.2.3",

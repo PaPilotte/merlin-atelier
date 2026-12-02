@@ -48,7 +48,7 @@ export function arreter(conversation: string) {
 
 // Envoyé à chaque tour : à garder court (le détail est dans le skill merlin-atelier, chargé au besoin).
 const INSTRUCTIONS =
-  "Canal : l'Atelier (interface web de Pat ; Markdown et ASCII bien rendus). Outils mcp_atelier_* : voir le skill merlin-atelier.";
+  "Canal : l'Atelier (interface web de Pat ; Markdown rendu, maths en LaTeX : $…$ en ligne, $$…$$ en bloc). Outils mcp_atelier_* et conventions : skill merlin-atelier.";
 
 const NOMS_OUTILS: [RegExp, string][] = [
   [/^mcp_moodle_/, 'Moodle'],
@@ -86,6 +86,54 @@ function resumeArguments(nom: string, args: string): string {
 // ─── Conversations ────────────────────────────────────────────────────────
 export function listerConversations() {
   return db().prepare('SELECT * FROM conversations ORDER BY epinglee DESC, maj DESC LIMIT 200').all();
+}
+
+/** Recherche dans les titres et le texte des messages (insensible à la casse pour l'ASCII). */
+export function chercherConversations(q: string) {
+  const motif = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+  return db()
+    .prepare(
+      `SELECT c.*, (SELECT substr(m.contenu, max(1, instr(lower(m.contenu), lower(?)) - 40), 120) FROM messages m
+         WHERE m.conversation = c.id AND m.contenu LIKE ? ESCAPE '\\' ORDER BY m.id DESC LIMIT 1) AS extrait
+       FROM conversations c
+       WHERE c.titre LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation = c.id AND m.contenu LIKE ? ESCAPE '\\')
+       ORDER BY c.epinglee DESC, c.maj DESC LIMIT 50`
+    )
+    .all(q, motif, motif, motif);
+}
+
+const noter = (conversation: string, genre: 'session' | 'reponse', ref: unknown) => {
+  if (typeof ref === 'string' && ref) db().prepare('INSERT OR IGNORE INTO hermes_refs VALUES (?, ?, ?)').run(conversation, genre, ref);
+};
+
+/**
+ * Efface une séance chez Hermes (sessions et réponses stockées), PUIS dans l'Atelier.
+ * Si Hermes refuse ou ne répond pas, rien n'est effacé, pour pouvoir réessayer.
+ * Retourne false si l'Atelier ne connaissait aucun identifiant Hermes (séance antérieure à la v0.3).
+ */
+export async function effacerConversation(conversation: string): Promise<boolean> {
+  if (tourEnCours(conversation)) throw Object.assign(new Error('Merlin répond encore dans cette séance : arrête-le d’abord.'), { status: 409 });
+  const refs = db().prepare("SELECT genre, ref FROM hermes_refs WHERE conversation = ? ORDER BY genre = 'session' DESC").all(conversation) as {
+    genre: string;
+    ref: string;
+  }[];
+  for (const r of refs) {
+    const chemin = r.genre === 'session' ? `/api/sessions/${encodeURIComponent(r.ref)}` : `/v1/responses/${encodeURIComponent(r.ref)}`;
+    const rep = await fetch(config.hermesUrl + chemin, {
+      method: 'DELETE',
+      headers: config.hermesKey ? { Authorization: `Bearer ${config.hermesKey}` } : {},
+      signal: AbortSignal.timeout(15_000)
+    }).catch((e) => {
+      throw Object.assign(new Error(`Hermes ne répond pas (${(e as Error).message}) : rien n'a été effacé.`), { status: 502 });
+    });
+    // 404 : déjà effacé chez Hermes (une session emporte ses sessions dérivées).
+    if (!rep.ok && rep.status !== 404)
+      throw Object.assign(new Error(`Hermes a refusé l'effacement (${rep.status}) : rien n'a été effacé. ${(await rep.text().catch(() => '')).slice(0, 200)}`), {
+        status: 502
+      });
+  }
+  db().prepare('DELETE FROM conversations WHERE id = ?').run(conversation);
+  return refs.length > 0;
 }
 
 export function creerConversation(titre = 'Nouvelle séance') {
@@ -183,6 +231,7 @@ async function executer(tour: Tour, contenu: Record<string, unknown>[], pousser:
       const corps = await rep.text().catch(() => '');
       throw new Error(`Hermes a répondu ${rep.status} ${rep.statusText}${corps ? ' : ' + corps.slice(0, 300) : ''}`);
     }
+    noter(tour.conversation, 'session', rep.headers.get('x-hermes-session-id'));
 
     const lecteur = rep.body.pipeThrough(new TextDecoderStream()).getReader();
     let tampon = '';
@@ -207,6 +256,9 @@ async function executer(tour: Tour, contenu: Record<string, unknown>[], pousser:
           continue;
         }
         switch (e.type) {
+          case 'response.created':
+            noter(tour.conversation, 'reponse', e.response?.id);
+            break;
           case 'response.output_item.added': {
             const it = e.item ?? {};
             if (it.type === 'message' && it.phase === 'commentary') commentaires.add(it.id);
@@ -250,6 +302,7 @@ async function executer(tour: Tour, contenu: Record<string, unknown>[], pousser:
             statut = 'incomplet';
             break;
           case 'response.completed':
+            noter(tour.conversation, 'reponse', e.response?.id);
             if (!texte) {
               // Certains fournisseurs ne streament pas le texte : on le reprend dans la réponse finale.
               const out = (e.response?.output ?? []) as any[];

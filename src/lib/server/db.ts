@@ -25,6 +25,11 @@ export function db(): Database.Database {
       pieces TEXT NOT NULL DEFAULT '[]', cree TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'ok'
     );
     CREATE INDEX IF NOT EXISTS messages_conv ON messages(conversation, id);
+    -- Identifiants côté Hermes (sessions, réponses stockées) d'une séance : pour l'effacer aussi chez Hermes.
+    CREATE TABLE IF NOT EXISTS hermes_refs (
+      conversation TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      genre TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY (conversation, genre, ref)
+    );
     CREATE TABLE IF NOT EXISTS depots (
       id TEXT PRIMARY KEY, nom TEXT NOT NULL, type TEXT NOT NULL, genre TEXT NOT NULL,
       taille INTEGER NOT NULL, chemin TEXT NOT NULL, chemin_texte TEXT, extrait TEXT NOT NULL DEFAULT '',

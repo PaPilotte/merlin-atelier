@@ -9,6 +9,7 @@
   let {
     enCours,
     qcm = null,
+    confiance: avecConfiance = true,
     epreuve = $bindable(false),
     lettre = $bindable(''),
     onenvoyer,
@@ -16,6 +17,8 @@
   }: {
     enCours: boolean;
     qcm?: { lettre: string; texte: string }[] | null;
+    /** barre de confiance affichée (Merlin peut l'omettre pour un QCM) */
+    confiance?: boolean;
     epreuve?: boolean;
     lettre?: string;
     onenvoyer: (texte: string, pieces: string[]) => Promise<boolean>;
@@ -60,6 +63,7 @@
   function composer(): string {
     const t = texte.trim();
     if (!epreuve) return t;
+    if (!avecConfiance) return lettre ? `${lettre}${t ? ` · ${t}` : ''}` : t;
     if (lettre) return `${lettre} · ${confiance}% · ${t}`.replace(/ · $/, '');
     return `${t} · ${confiance}%`;
   }
@@ -173,11 +177,13 @@
           {/each}
         </div>
       {/if}
+      {#if avecConfiance}
       <label class="confiance">
         <span>Confiance</span>
         <input type="range" min="0" max="100" step="10" bind:value={confiance} style="--p:{confiance}%" />
         <strong class="mono">{confiance}%</strong>
       </label>
+      {/if}
     </div>
   {/if}
 

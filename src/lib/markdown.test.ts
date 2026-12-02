@@ -18,6 +18,7 @@ describe('format de Merlin', () => {
   it('pensée', () => {
     expect(lirePensee('B · 70% · je crois que det(A)=0')).toEqual({ reponse: 'B', confiance: 70, pensee: 'je crois que det(A)=0' });
     expect(lirePensee('bonjour')).toBeNull();
+    expect(lirePensee('C · parce que la trace vaut 4')).toEqual({ reponse: 'C', confiance: null, pensee: 'parce que la trace vaut 4' });
   });
   it('position', () => {
     expect(lirePosition('📍 2/7 · la droite\n...\n📍 3/7 · **écrasement**')).toEqual({ etape: 3, total: 7, nom: 'écrasement' });

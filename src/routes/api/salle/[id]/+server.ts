@@ -1,6 +1,6 @@
 import { error, json } from '@sveltejs/kit';
 import { db } from '#lib/server/db.ts';
-import { envoyer, messages, tourEnCours } from '#lib/server/hermes.ts';
+import { effacerConversation, envoyer, messages, tourEnCours } from '#lib/server/hermes.ts';
 
 export function GET({ params }) {
   const conv = db().prepare('SELECT * FROM conversations WHERE id = ?').get(params.id);
@@ -26,8 +26,11 @@ export async function PATCH({ params, request }) {
   return json({ ok: true });
 }
 
-// Efface l'historique d'affichage de l'Atelier. La session côté Hermes reste dans son historique à lui.
-export function DELETE({ params }) {
-  db().prepare('DELETE FROM conversations WHERE id = ?').run(params.id);
-  return json({ ok: true });
+// Efface la séance chez Hermes (sessions, réponses stockées), puis dans l'Atelier.
+export async function DELETE({ params }) {
+  try {
+    return json({ ok: true, hermes: await effacerConversation(params.id) });
+  } catch (e) {
+    error((e as { status?: number }).status ?? 500, (e as Error).message);
+  }
 }

@@ -11,6 +11,16 @@
 
   let { data, children } = $props();
   let theme = $state<'auto' | 'light' | 'dark'>('auto');
+  // Menu de gauche réduit à une colonne d'icônes (mémorisé dans ce navigateur)
+  let reduit = $state(false);
+  function basculerReduit() {
+    reduit = !reduit;
+    try {
+      localStorage.setItem('atelier-menu-reduit', reduit ? '1' : '');
+    } catch {
+      /* stockage indisponible */
+    }
+  }
   const palette = $derived(calqueOuvert('palette'));
   const plus = $derived(calqueOuvert('plus'));
   let feuillePlus = $state<HTMLElement>();
@@ -56,6 +66,7 @@
     try {
       const t = localStorage.getItem('atelier-theme') as typeof theme | null;
       if (t) appliquerTheme(t);
+      reduit = !!localStorage.getItem('atelier-menu-reduit');
     } catch {
       /* stockage indisponible */
     }
@@ -114,18 +125,18 @@
 
 <svelte:head><title>L'Atelier de Merlin</title></svelte:head>
 
-<div class="app">
+<div class="app" class:reduit>
   <aside class="barre">
     <a href="/" class="marque" aria-label="Accueil">
       <img src="/favicon.svg" alt="" width="38" height="38" />
       <span>L'Atelier<small>de Merlin</small></span>
     </a>
-    <button class="recherche" onclick={basculerPalette}>
+    <button class="recherche" onclick={basculerPalette} title="Chercher (Ctrl K)">
       <Icone nom="recherche" /> <span>Chercher…</span> <kbd>Ctrl K</kbd>
     </button>
     <nav aria-label="Navigation principale">
       {#each nav as l}
-        <a href={l.href} class:actif={actif(l.href)} aria-current={actif(l.href) ? 'page' : undefined}>
+        <a href={l.href} class:actif={actif(l.href)} aria-current={actif(l.href) ? 'page' : undefined} title={reduit ? l.libelle : undefined}>
           <Icone nom={l.icone} />
           <span>{l.libelle}</span>
           {#if l.href === '/grimoire' && data.dues > 0}<span class="pastille" title="Notions à forger">{data.dues}</span>{/if}
@@ -133,6 +144,9 @@
       {/each}
     </nav>
     <div class="pied">
+      <button class="bouton discret petit" onclick={basculerReduit} title={reduit ? 'Déplier le menu' : 'Réduire le menu'} aria-label={reduit ? 'Déplier le menu' : 'Réduire le menu'} aria-pressed={reduit}>
+        <Icone nom={reduit ? 'deplier' : 'replier'} />
+      </button>
       <a href="/?boite=1" class="bouton discret petit" title="Boîte de Merlin">
         <Icone nom="cloche" />
         {#if direct.nonLues > 0}<span class="pastille">{direct.nonLues}</span>{/if}
@@ -352,11 +366,58 @@
   main {
     min-width: 0;
   }
+  /* Menu réduit : une colonne d'icônes */
+  .app.reduit {
+    grid-template-columns: 64px 1fr;
+  }
+  .reduit .barre {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    align-items: center;
+  }
+  .reduit .marque {
+    padding: 0.1rem 0 0.6rem;
+  }
+  .reduit .marque span,
+  .reduit .recherche span,
+  .reduit .recherche kbd,
+  .reduit nav[aria-label='Navigation principale'] a > span:not(.pastille) {
+    display: none;
+  }
+  .reduit .recherche {
+    justify-content: center;
+    width: 2.6rem;
+    height: 2.4rem;
+    padding: 0;
+  }
+  .reduit nav[aria-label='Navigation principale'] a {
+    justify-content: center;
+    padding: 0.55rem;
+  }
+  .reduit nav[aria-label='Navigation principale'] a.actif::before {
+    left: -0.5rem;
+  }
+  .reduit nav a .pastille {
+    position: absolute;
+    top: 0;
+    right: -0.2rem;
+    min-width: 1.05rem;
+    line-height: 1.05rem;
+    font-size: 0.6rem;
+    padding: 0 0.2rem;
+  }
+  .reduit .pied {
+    flex-direction: column;
+  }
+  .reduit .point {
+    margin: 0.3rem 0 0;
+  }
   .onglets {
     display: none;
   }
   @media (max-width: 860px) {
-    .app {
+    .app,
+    .app.reduit {
       grid-template-columns: 1fr;
       padding-top: env(safe-area-inset-top);
       padding-bottom: var(--bas-mobile);

@@ -1,6 +1,7 @@
 // Rendu Markdown commun (serveur + navigateur). Le HTML brut est ÉCHAPPÉ (le texte vient de Merlin
 // ou de fichiers) et les liens sont filtrés : aucune injection de script possible.
 import { Marked, type Tokens } from 'marked';
+import katex from 'katex';
 import hljs from 'highlight.js/lib/core';
 import python from 'highlight.js/lib/languages/python';
 import c from 'highlight.js/lib/languages/c';
@@ -47,6 +48,38 @@ export function slugLien(l: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
+// ─── Mathématiques (LaTeX → KaTeX) ────────────────────────────────────────
+// $…$ et \(…\) en ligne, $$…$$ et \[…\] en bloc. Pour $…$ : pas d'espace juste après le $ ouvrant
+// ni juste avant le $ fermant, et pas de chiffre juste après (« 20 $ et 30 $ » reste du texte).
+// trust: false (défaut) : \href, \url, \includegraphics… sont refusés.
+function maths(tex: string, bloc: boolean): string {
+  return katex.renderToString(tex, { displayMode: bloc, throwOnError: false, strict: 'ignore', output: 'htmlAndMathml' });
+}
+const MATHS_BLOC = /^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])[^\S\n]*(?:\n|$)/;
+const MATHS_LIGNE = /^(?:\$\$([\s\S]+?)\$\$|\$(?![\s$])((?:\\.|[^\\$\n])+?)(?<!\s)\$(?!\d)|\\\(([\s\S]+?)\\\))/;
+const extensionsMaths = [
+  {
+    name: 'mathsBloc',
+    level: 'block' as const,
+    start: (src: string) => src.match(/^ {0,3}(?:\$\$|\\\[)/m)?.index,
+    tokenizer(src: string) {
+      const r = MATHS_BLOC.exec(src.replace(/^ {0,3}/, ''));
+      if (r) return { type: 'mathsBloc', raw: src.slice(0, src.length - src.replace(/^ {0,3}/, '').length) + r[0], tex: (r[1] ?? r[2]).trim() };
+    },
+    renderer: (t: Tokens.Generic) => `<div class="maths-bloc">${maths(t.tex as string, true)}</div>`
+  },
+  {
+    name: 'mathsLigne',
+    level: 'inline' as const,
+    start: (src: string) => src.match(/\$|\\\(/)?.index,
+    tokenizer(src: string) {
+      const r = MATHS_LIGNE.exec(src);
+      if (r) return { type: 'mathsLigne', raw: r[0], tex: (r[1] ?? r[2] ?? r[3]).trim(), bloc: r[1] !== undefined };
+    },
+    renderer: (t: Tokens.Generic) => (t.bloc ? `<span class="maths-bloc">${maths(t.tex as string, true)}</span>` : maths(t.tex as string, false))
+  }
+];
+
 export interface OptionsRendu {
   /** slugs existants : les liens vers une note absente sont marqués « fantôme » */
   existants?: Set<string>;
@@ -58,6 +91,7 @@ function creer(opts: OptionsRendu) {
   const m = new Marked({ gfm: true, breaks: true });
   m.use({
     extensions: [
+      ...extensionsMaths,
       {
         name: 'wikilien',
         level: 'inline',
@@ -117,13 +151,24 @@ export function rendre(md: string, opts: OptionsRendu = {}): string {
   return m.parse(md ?? '', { async: false }) as string;
 }
 
+/** Une ligne de Markdown en ligne (options de QCM) : maths, gras, code ; HTML échappé. */
+export function rendreLigne(md: string): string {
+  let m = cache.get('_');
+  if (!m) cache.set('_', (m = creer({})));
+  return m.parseInline(md ?? '', { async: false }) as string;
+}
+
 // ─── Lecture du format de Merlin ──────────────────────────────────────────
 /** « B · 70% · ma pensée » → réponse, confiance, pensée */
 export function lirePensee(t: string): { reponse: string; confiance: number | null; pensee: string } | null {
   const fin = /^([\s\S]*?)\s*·\s*(\d{1,3})\s*%\s*$/.exec(t);
   if (fin && !/^\s*[A-Ea-e]\s*·/.test(t)) return { reponse: '', confiance: Math.min(100, Number(fin[2])), pensee: fin[1].trim() };
   const m = /^\s*([A-Ea-e]|[^·\n]{1,24}?)\s*·\s*(\d{1,3})\s*%\s*(?:·\s*([\s\S]*))?$/.exec(t);
-  if (!m) return null;
+  if (!m) {
+    // QCM sans barre de confiance : « B · pensée » (ou « B » seul n'est pas un format reconnu)
+    const s = /^\s*([A-E])\s*·\s*([\s\S]+)$/.exec(t);
+    return s ? { reponse: s[1], confiance: null, pensee: s[2].trim() } : null;
+  }
   return { reponse: m[1].trim(), confiance: Math.min(100, Number(m[2])), pensee: (m[3] ?? '').trim() };
 }
 

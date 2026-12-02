@@ -77,8 +77,8 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
   if (m === 'POST' && p === '/qcm') {
     const b = await corps(req);
     if (!b.question || !Array.isArray(b.options) || b.options.length < 2) throw new Error('question et au moins 2 options requises');
-    emettre({ type: 'qcm', conversation: b.conversation, question: b.question, options: b.options.slice(0, 6), jeNeSaisPas: b.je_ne_sais_pas !== false } as Evenement);
-    return { ok: true, note: 'Pat répondra dans le chat sous la forme « B · 70% · sa pensée ».' };
+    emettre({ type: 'qcm', conversation: b.conversation, question: b.question, options: b.options.slice(0, 6), jeNeSaisPas: b.je_ne_sais_pas !== false, confiance: b.confiance !== false } as Evenement);
+    return { ok: true };
   }
   if (m === 'POST' && p === '/progression') {
     const b = await corps(req);

@@ -9,7 +9,7 @@
   import { api, dateRelative } from '#lib/client/api.ts';
   import { ecouter, toast } from '#lib/client/direct.svelte.ts';
   import { calqueOuvert, fermerCalque, glisserPourFermer, ouvrirCalque } from '#lib/client/gestes.ts';
-  import { lirePosition, lireQcm } from '#lib/markdown.ts';
+  import { lirePosition, lireQcm, rendreLigne } from '#lib/markdown.ts';
   import type { Cible, MessageChat } from '#lib/shared/types.ts';
 
   let { data } = $props();
@@ -24,10 +24,35 @@
   // Tiroir des séances (quand la colonne est masquée) : un calque, refermé par le geste « retour ».
   const listeOuverte = $derived(calqueOuvert('seances'));
   let mobile = $state(false);
+  let large = $state(false); // assez large pour la colonne des séances ET le panneau
+  // Colonne des séances réduite (mémorisé dans ce navigateur)
+  let seancesReduites = $state(false);
+  function reduireSeances(v: boolean) {
+    seancesReduites = v;
+    try {
+      localStorage.setItem('atelier-seances-reduites', v ? '1' : '');
+    } catch {
+      /* stockage indisponible */
+    }
+  }
+  // Recherche dans les séances (titres et contenu des messages)
+  let recherche = $state('');
+  let trouvees = $state<(typeof data.conversations[number] & { extrait?: string | null })[] | null>(null);
+  let minuteur: ReturnType<typeof setTimeout>;
+  $effect(() => {
+    const q = recherche.trim();
+    clearTimeout(minuteur);
+    if (!q) return void (trouvees = null);
+    minuteur = setTimeout(async () => {
+      const r = await api<typeof trouvees>(`/api/salle?q=${encodeURIComponent(q)}`).catch(() => null);
+      if (recherche.trim() === q) trouvees = r;
+    }, 180);
+  });
+  const listeSeances = $derived(trouvees ?? data.conversations);
   let feuillePanneau = $state<HTMLElement>();
   let tiroir = $state<HTMLElement>();
   let enBas = $state(true);
-  let qcmEvt = $state<{ question: string; options: { lettre: string; texte: string }[]; apres: number } | null>(null);
+  let qcmEvt = $state<{ question: string; options: { lettre: string; texte: string }[]; confiance: boolean; apres: number } | null>(null);
   let progEvt = $state<{ etape: number; total: number; nom: string; apres: number } | null>(null);
   let epreuve = $state(false);
   let lettre = $state('');
@@ -74,6 +99,8 @@
     if (dernier?.role !== 'assistant') return null;
     return lireQcm(dernier.contenu);
   });
+  // Merlin peut poser un QCM sans barre de confiance (outil qcm, confiance: false).
+  const sansConfiance = $derived(!!qcm && !!qcmEvt && qcmEvt.apres >= messages.length - 1 && !qcmEvt.confiance);
   $effect(() => {
     if (qcm) epreuve = true;
   });
@@ -106,7 +133,12 @@
     if (calquePrecedent === 'panneau' && c !== 'panneau' && mobile) panneauOuvert = false;
     calquePrecedent = c;
   });
-  const basculerListe = () => (listeOuverte ? fermerCalque('seances') : ouvrirCalque('seances'));
+  // Bouton « séances » de l'en-tête : redéplie la colonne si elle a la place, sinon ouvre le tiroir.
+  function basculerListe() {
+    if (listeOuverte) return fermerCalque('seances');
+    if (seancesReduites && !mobile && (large || !(panneauOuvert && cibles.length))) return reduireSeances(false);
+    ouvrirCalque('seances');
+  }
 
   async function recharger() {
     const r = await api<{ messages: MessageChat[]; enCours: boolean }>(`/api/salle/${data.conversation.id}`);
@@ -239,9 +271,15 @@
     invalidateAll();
   }
   async function supprimer() {
-    if (!confirm("Effacer cette séance de l'Atelier ? (L'historique reste dans les sessions Hermes.)")) return;
-    await api(`/api/salle/${data.conversation.id}`, { method: 'DELETE' });
-    goto('/salle');
+    if (!confirm('Effacer définitivement cette séance, ici ET dans l’historique de Merlin (Hermes) ?')) return;
+    try {
+      const r = await api<{ hermes: boolean }>(`/api/salle/${data.conversation.id}`, { method: 'DELETE' });
+      if (!r.hermes && messages.length)
+        toast('Séance effacée de l’Atelier', 'Elle date d’avant la v0.3 : l’Atelier ne connaissait pas sa session Hermes. Demande à Merlin de l’effacer (hermes sessions).', 'rappel');
+      goto('/salle');
+    } catch (e) {
+      toast('Effacement impossible', (e as Error).message, 'alerte');
+    }
   }
 
   const departs = [
@@ -254,14 +292,24 @@
   ];
 
   onMount(() => {
+    try {
+      seancesReduites = !!localStorage.getItem('atelier-seances-reduites');
+    } catch {
+      /* stockage indisponible */
+    }
     const mq = matchMedia('(max-width: 860px)');
-    const majMobile = () => (mobile = mq.matches);
+    const mqLarge = matchMedia('(min-width: 1701px)');
+    const majMobile = () => {
+      mobile = mq.matches;
+      large = mqLarge.matches;
+    };
+    mqLarge.addEventListener('change', majMobile);
     majMobile();
     mq.addEventListener('change', majMobile);
     const fin = ecouter((e) => {
       if (e.type === 'afficher') afficher(e.cible);
       else if (e.type === 'qcm') {
-        qcmEvt = { question: e.question, options: e.options.map((t, i) => ({ lettre: String.fromCharCode(65 + i), texte: t })), apres: messages.length };
+        qcmEvt = { question: e.question, options: e.options.map((t, i) => ({ lettre: String.fromCharCode(65 + i), texte: t })), confiance: e.confiance !== false, apres: messages.length };
         if (e.jeNeSaisPas) qcmEvt.options.push({ lettre: String.fromCharCode(65 + e.options.length), texte: 'je ne sais pas' });
       } else if (e.type === 'progression') progEvt = { etape: e.etape, total: e.total, nom: e.nom, apres: messages.length };
     });
@@ -285,6 +333,7 @@
     return () => {
       fin();
       mq.removeEventListener('change', majMobile);
+      mqLarge.removeEventListener('change', majMobile);
       source?.close();
     };
   });
@@ -293,7 +342,7 @@
 
 <svelte:head><title>{data.conversation.titre} · Salle d'étude</title></svelte:head>
 
-<div class="salle" class:avec-panneau={panneauOuvert && cibles.length}>
+<div class="salle" class:avec-panneau={panneauOuvert && cibles.length} class:seances-reduites={seancesReduites}>
   {#if listeOuverte}<div class="voile voile-seances" role="presentation" onclick={() => fermerCalque('seances')}></div>{/if}
   <aside
     class="seances"
@@ -303,17 +352,32 @@
   >
     <div class="tete-seances">
       <h2>Séances</h2>
-      {#if listeOuverte}<button class="bouton discret petit" onclick={() => fermerCalque('seances')} aria-label="Fermer la liste"><Icone nom="fermer" taille={18} /></button>{/if}
+      {#if listeOuverte}<button class="bouton discret petit" onclick={() => fermerCalque('seances')} aria-label="Fermer la liste"><Icone nom="fermer" taille={18} /></button>
+      {:else}<button class="bouton discret petit" onclick={() => reduireSeances(true)} title="Réduire la colonne" aria-label="Réduire la colonne des séances"><Icone nom="replier" taille={18} /></button>{/if}
     </div>
     <button class="bouton principal plein" onclick={() => nouvelle()}><Icone nom="plus" taille={16} /> Nouvelle séance</button>
     <p class="muet petit-texte aide">Une séance = une session Hermes. Commence-en une nouvelle à chaque sujet : Merlin relit alors sa mémoire à jour.</p>
+    <input
+      class="champ cherche-seance"
+      type="search"
+      placeholder="Chercher une séance…"
+      aria-label="Chercher une séance (titre ou contenu)"
+      bind:value={recherche}
+      onkeydown={(e) => e.key === 'Escape' && (recherche = '')}
+      enterkeyhint="search"
+    />
     <nav>
-      {#each data.conversations as c (c.id)}
+      {#each listeSeances as c (c.id)}
         <a href="/salle/{c.id}" class:actif={c.id === data.conversation.id} data-sveltekit-replacestate={listeOuverte ? 'true' : 'false'}>
-          {#if c.epinglee}<Icone nom="epingle" taille={13} />{/if}
-          <span class="t">{c.titre}</span>
-          <span class="muet q">{dateRelative(c.maj)}</span>
+          <span class="ligne-t">
+            {#if c.epinglee}<Icone nom="epingle" taille={13} />{/if}
+            <span class="t">{c.titre}</span>
+            <span class="muet q">{dateRelative(c.maj)}</span>
+          </span>
+          {#if 'extrait' in c && typeof c.extrait === 'string'}<span class="extrait">…{c.extrait.replace(/\s+/g, ' ')}…</span>{/if}
         </a>
+      {:else}
+        {#if trouvees}<p class="muet petit-texte aucun">Aucune séance ne contient « {recherche.trim()} ».</p>{/if}
       {/each}
     </nav>
   </aside>
@@ -396,13 +460,13 @@
           <div class="options" role="radiogroup" aria-label="Choix de réponse">
             {#each qcm as o}
               <button class="option" role="radio" aria-checked={lettre === o.lettre} class:on={lettre === o.lettre} onclick={() => { epreuve = true; lettre = lettre === o.lettre ? '' : o.lettre; if (!mobile) composeur.focus(); }}>
-                <strong>{o.lettre}</strong> <span>{o.texte}</span>
+                <strong>{o.lettre}</strong> <span>{@html rendreLigne(o.texte)}</span>
               </button>
             {/each}
           </div>
         </div>
       {/if}
-      <Composeur bind:this={composeur} {enCours} {qcm} bind:epreuve bind:lettre onenvoyer={envoyer} onstop={arreter} />
+      <Composeur bind:this={composeur} {enCours} {qcm} confiance={!sansConfiance} bind:epreuve bind:lettre onenvoyer={envoyer} onstop={arreter} />
     </div>
   </section>
 
@@ -467,8 +531,8 @@
   }
   .seances a {
     display: flex;
-    align-items: center;
-    gap: 0.4rem;
+    flex-direction: column;
+    gap: 0.1rem;
     padding: 0.5rem 0.55rem;
     border-radius: 6px;
     text-decoration: none;
@@ -484,6 +548,43 @@
   }
   .seances a.actif :global(svg) {
     color: var(--accent);
+  }
+  .ligne-t {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .extrait {
+    font-size: 0.8rem;
+    font-style: italic;
+    color: var(--encre-3);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .cherche-seance {
+    padding: 0.4em 0.65em;
+    font-size: 0.92rem;
+  }
+  .aucun {
+    margin: 0.5rem 0.4rem;
+    font-style: italic;
+  }
+  /* Colonne des séances réduite : le bouton de l'en-tête la redéplie */
+  .salle.seances-reduites {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .salle.seances-reduites.avec-panneau {
+    grid-template-columns: minmax(360px, 1fr) minmax(380px, 46%);
+  }
+  .salle.seances-reduites .seances:not(.ouverte) {
+    display: none;
+  }
+  .salle.seances-reduites .mobile {
+    display: inline-flex;
   }
   .seances .t {
     flex: 1;
@@ -744,7 +845,8 @@
   }
 
   @media (max-width: 1700px) {
-    .salle.avec-panneau {
+    .salle.avec-panneau,
+    .salle.seances-reduites.avec-panneau {
       grid-template-columns: minmax(0, 1fr) minmax(360px, 50%);
     }
     .salle.avec-panneau .seances:not(.ouverte) {
@@ -758,7 +860,8 @@
   /* ─── Téléphone ─── */
   @media (max-width: 860px) {
     .salle,
-    .salle.avec-panneau {
+    .salle.avec-panneau,
+    .salle.seances-reduites.avec-panneau {
       grid-template-columns: minmax(0, 1fr);
       height: calc(var(--vh-visible, 100dvh) - var(--bas-mobile) - env(safe-area-inset-top));
     }

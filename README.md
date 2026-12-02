@@ -79,6 +79,11 @@ absentes de la carte.
 - **Dictée** vocale (fr-CA, si le navigateur la propose).
 - Un **panneau latéral** affiche ce que Merlin montre. Les `[[notions]]` cliquées dans le chat s'y ouvrent aussi.
 - Une séance = une session Hermes : *Nouvelle séance* à chaque sujet, pour que Merlin relise sa mémoire à jour.
+  Les séances se cherchent (titre et contenu). **Effacer une séance l'efface aussi chez Hermes** (session et
+  réponses stockées) ; si Hermes ne répond pas, rien n'est effacé. Les séances antérieures à la v0.3 ne
+  connaissent pas leur session Hermes : seule leur copie dans l'Atelier est effacée.
+- Les **maths en LaTeX** (`$…$`, `$$…$$`, matrices, `aligned`, `cases`…) sont rendues par KaTeX partout
+  (chat, notions, panneau). Les QCM peuvent omettre la barre de confiance (`confiance: false`).
 
 **Simulations** : 7 composants intégrés et fiables, plus un mode HTML libre.
 

@@ -100,7 +100,7 @@ export interface Depot {
 export type Evenement =
   | { type: 'grimoire'; chemin: string }
   | { type: 'afficher'; conversation?: string; cible: Cible }
-  | { type: 'qcm'; conversation?: string; question: string; options: string[]; jeNeSaisPas: boolean }
+  | { type: 'qcm'; conversation?: string; question: string; options: string[]; jeNeSaisPas: boolean; confiance: boolean }
   | { type: 'progression'; conversation?: string; etape: number; total: number; nom: string }
   | { type: 'notification'; titre: string; message: string; niveau?: 'info' | 'rappel' | 'alerte' }
   | { type: 'simulation'; slug: string }

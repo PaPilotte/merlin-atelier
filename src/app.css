@@ -4,6 +4,7 @@
 @import '@fontsource/im-fell-english/latin-400-italic.css';
 @import '@fontsource-variable/alegreya/wght.css';
 @import '@fontsource-variable/alegreya/wght-italic.css';
+@import 'katex/dist/katex.min.css';
 
 :root {
   /* Parchemin à la lumière du jour */
@@ -644,6 +645,23 @@ kbd {
 }
 .bloc-code:hover .copier {
   opacity: 0.85;
+}
+/* Formules (KaTeX) : une grande matrice défile au lieu de déborder de l'écran */
+.katex {
+  font-size: 1.1em;
+}
+.maths-bloc {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0 0 0.8em;
+  padding: 0.1em 0;
+}
+.maths-bloc .katex-display {
+  margin: 0.4em 0;
+}
+.prose .katex-display > .katex {
+  white-space: nowrap;
 }
 a.wl {
   color: var(--accent-encre);

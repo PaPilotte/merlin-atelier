@@ -35,7 +35,7 @@ const sur =
     }
   };
 
-const serveur = new McpServer({ name: 'atelier', version: '0.2.0' });
+const serveur = new McpServer({ name: 'atelier', version: '0.3.0' });
 
 serveur.registerTool(
   'composants',
@@ -107,11 +107,12 @@ serveur.registerTool(
   'qcm',
   {
     title: 'QCM cliquable',
-    description: 'QCM cliquable ; la réponse arrive sous la forme « B · 70% · pensée ». Écris aussi la question dans ton message.',
+    description: 'QCM cliquable ; réponse « B · 70% · pensée » (« B · pensée » sans confiance). Écris aussi la question dans ton message.',
     inputSchema: {
       question: z.string(),
       options: z.array(z.string()).min(2).max(6).describe('Sans lettres'),
-      je_ne_sais_pas: z.boolean().optional().describe('Défaut : oui')
+      je_ne_sais_pas: z.boolean().optional().describe('Défaut : oui'),
+      confiance: z.boolean().optional().describe('Barre de confiance ; défaut : oui')
     }
   },
   sur(async (a) => texte(await appel('POST', '/qcm', a)))
