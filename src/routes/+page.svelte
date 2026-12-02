@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { api, dateLongue, dateRelative } from '#lib/client/api.ts';
   import { direct } from '#lib/client/direct.svelte.ts';
   import Icone from '#lib/components/Icone.svelte';
@@ -30,7 +30,7 @@
   async function toutLu() {
     await api('/api/notifications', { method: 'POST', json: { toutLu: true } });
     direct.nonLues = 0;
-    invalidateAll();
+    refreshAll();
   }
 </script>
 

@@ -61,9 +61,22 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
   }
   if (m === 'POST' && p === '/simulations') {
     const b = await corps(req);
+    // Créer doit être facile : sans paramètres, on part de l'exemple du composant ; un paramètre
+    // inconnu est signalé (avec la liste attendue) au lieu d'échouer en silence.
+    const def = b.mode === 'composant' ? COMPOSANTS[b.composant as string] : undefined;
+    const notes: string[] = [];
+    if (def) {
+      const p = (b.params && typeof b.params === 'object' ? b.params : {}) as Record<string, unknown>;
+      if (!Object.keys(p).length) {
+        b.params = def.exemple;
+        notes.push(`paramètres de l'exemple (${JSON.stringify(def.exemple).slice(0, 200)}) : adapte-les au besoin avec le même slug`);
+      }
+      const inconnus = Object.keys(p).filter((k) => !(k in def.params));
+      if (inconnus.length) notes.push(`ignorés : ${inconnus.join(', ')} ; attendus : ${Object.keys(def.params).join(', ')}`);
+    }
     const s = await enregistrerSimulation({ ...b, auteur: 'merlin' });
     if (b.afficher !== false) emettre({ type: 'afficher', conversation: b.conversation, cible: { genre: 'simulation', slug: s.slug } });
-    return { slug: s.slug, url: lien(`/simulations/${s.slug}`), affichee: b.afficher !== false };
+    return { slug: s.slug, url: lien(`/simulations/${s.slug}`), affichee: b.afficher !== false, notes };
   }
   if (m === 'POST' && p === '/afficher') {
     const b = await corps(req);

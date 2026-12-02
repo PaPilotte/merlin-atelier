@@ -1,7 +1,7 @@
 ---
 name: merlin-atelier
 description: Se servir de l'Atelier, l'interface web de Pat — simulation, notion, QCM cliquable ou progression affichés à côté du chat ; photos, PDF et code déposés ; boîte de messages ; entretien du service. À charger quand un message arrive par l'Atelier, quand une idée gagne à être manipulée, ou quand Pat parle d'un fichier déposé.
-version: 0.4.0
+version: 0.5.0
 author: Merlin
 license: MIT
 metadata:
@@ -19,10 +19,10 @@ Un tableau à côté du chat, et un dépôt pour les feuilles de Pat. La règle 
 - Pars du bord : ne réenseigne pas l'acquis, consolide d'abord ce qui est « pas encore acquis mais porteur », puis sonde au bord pour le confirmer.
 - Chaque nouvelle notion se branche sur des slugs existants dans « Découle de » : c'est ce qui relie le neuf à l'ancien dans le graphe.
 
-## Simulations
-- Seulement quand une image mentale manque (pas de leçon) ou pour une épreuve « à distance ». Une par étape, jamais pour décorer.
-- Composant intégré d'abord : `mcp_atelier_composants` (liste), puis `composants(nom)` pour ses paramètres.
-- Faire prédire : `masquer` (transformation-2d), `masquer_sorties` (circuit-logique), `prediction` (trace-code). La question de prédiction va dans ton message.
+## Simulations : un réflexe, pas une exception
+- Dès que le pas en cours se voit ou se manipule (matrice, fonction et paramètre, circuit, neurone, réseau, dynamique, boucle de code), crée la simulation **de ce pas-là**, avec les valeurs de la leçon : au moins une par leçon qui s'y prête, et toujours quand Pat la demande.
+- Un seul appel suffit : `simulation_creer(titre, composant, params)` (sans `params` : l'exemple du composant, à adapter ensuite avec le même `slug`). `composants(nom)` seulement si un paramètre te manque.
+- Faire prédire : `masquer` (transformation-2d), `masquer_sorties` (circuit-logique), `prediction` (trace-code). La question de prédiction va dans ton message ; jamais une simulation qui donne la réponse avant.
 - HTML libre en dernier recours ; vérifie ton code, Pat ne débogue pas tes simulations.
 - Toujours `notions: [slugs]`. Corriger = rappeler `simulation_creer` avec le même `slug`.
 

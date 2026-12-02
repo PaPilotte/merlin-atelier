@@ -1,7 +1,7 @@
 <script lang="ts">
   import '../app.css';
   import { page } from '$app/state';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { onMount } from 'svelte';
   import { connecter, direct, surGrimoire } from '#lib/client/direct.svelte.ts';
   import { calqueOuvert, fermerCalque, glisserPourFermer, ouvrirCalque } from '#lib/client/gestes.ts';
@@ -71,7 +71,7 @@
       /* stockage indisponible */
     }
     connecter();
-    const fin = surGrimoire(() => invalidateAll(), 600);
+    const fin = surGrimoire(() => refreshAll(), 600);
     const clavier = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();

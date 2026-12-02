@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" shape-rendering="crispEdges">
+  <!-- Le sorcier à la robe rouge dans son atelier (pixel art 64×64, source des icônes PNG) -->
+  <defs>
+    <linearGradient id="ciel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2a30"/><stop offset="1" stop-color="#3a4a3a"/></linearGradient>
+    <radialGradient id="halo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f2b84b" stop-opacity=".55"/><stop offset="1" stop-color="#f2b84b" stop-opacity="0"/></radialGradient>
+    <radialGradient id="orbe" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".9"/><stop offset="1" stop-color="#f0c674" stop-opacity="0"/></radialGradient>
+  </defs>
+  <!-- mur de pierre -->
+  <rect width="64" height="64" fill="#1a1511"/>
+  <g fill="#231c16">
+    <rect x="0" y="2" width="9" height="4"/><rect x="11" y="2" width="10" height="4"/><rect x="40" y="2" width="9" height="4"/>
+    <rect x="4" y="8" width="8" height="4"/><rect x="0" y="14" width="10" height="4"/><rect x="2" y="20" width="9" height="4"/>
+    <rect x="0" y="26" width="8" height="4"/><rect x="3" y="32" width="9" height="4"/><rect x="0" y="38" width="10" height="4"/>
+  </g>
+  <!-- fenêtre en arche sur la nuit -->
+  <path d="M8 35V16Q8 5 19 4Q30 5 30 16V35Z" fill="#3b2c1f"/>
+  <path d="M10 34V16Q10 7 19 6Q28 7 28 16V34Z" fill="url(#ciel)"/>
+  <circle cx="24" cy="11" r="2.6" fill="#eadfae"/>
+  <g fill="#e8dcb4"><rect x="13" y="10" width="1" height="1"/><rect x="16" y="8" width="1" height="1"/><rect x="14" y="16" width="1" height="1"/><rect x="26" y="17" width="1" height="1"/></g>
+  <!-- château au loin, dans la fenêtre -->
+  <path d="M11 34V28H12V26H13V28H15V23H16V20L17 17L18 20V23H19V28H21V25H22V23L23 22L24 23V25H25V28H26V34Z" fill="#2a2520"/>
+  <g fill="#d6923c"><rect x="17" y="24" width="1" height="1"/><rect x="22" y="27" width="1" height="1"/><rect x="13" y="30" width="1" height="1"/></g>
+  <rect x="18.5" y="6" width="1" height="28" fill="#3b2c1f"/><rect x="10" y="21" width="18" height="1" fill="#3b2c1f"/>
+  <!-- bibliothèque -->
+  <rect x="45" y="6" width="19" height="40" fill="#3a281a"/>
+  <rect x="46" y="7" width="18" height="38" fill="#24180f"/>
+  <g fill="#3a281a"><rect x="45" y="17" width="19" height="2"/><rect x="45" y="29" width="19" height="2"/></g>
+  <g>
+    <rect x="47" y="10" width="2" height="7" fill="#7a2a22"/><rect x="49" y="11" width="2" height="6" fill="#2f4a3a"/><rect x="51" y="9" width="2" height="8" fill="#8a6a2a"/><rect x="53" y="11" width="3" height="6" fill="#3a3f5a"/><rect x="56" y="10" width="2" height="7" fill="#5a2a3a"/><rect x="59" y="12" width="4" height="5" fill="#6b5233" transform="rotate(-8 61 14)"/>
+    <rect x="47" y="22" width="3" height="7" fill="#2f4a3a"/><rect x="50" y="23" width="2" height="6" fill="#9b2d22"/><rect x="52" y="21" width="2" height="8" fill="#3a3f5a"/><rect x="55" y="23" width="2" height="6" fill="#8a6a2a"/><rect x="57" y="22" width="3" height="7" fill="#4a2a1c"/>
+    <rect x="47" y="34" width="2" height="7" fill="#8a6a2a"/><rect x="49" y="35" width="3" height="6" fill="#5a2a3a"/><rect x="52" y="33" width="2" height="8" fill="#2f4a3a"/><circle cx="58" cy="38" r="2.5" fill="#6aa0a0" opacity=".75"/>
+  </g>
+  <!-- plancher -->
+  <rect x="0" y="50" width="64" height="14" fill="#2b2017"/>
+  <g fill="#211810"><rect x="0" y="54" width="64" height="1"/><rect x="0" y="59" width="64" height="1"/><rect x="14" y="50" width="1" height="4"/><rect x="38" y="55" width="1" height="4"/><rect x="52" y="50" width="1" height="4"/></g>
+  <!-- table, grimoire ouvert et chandelle -->
+  <circle cx="5" cy="39" r="11" fill="url(#halo)"/>
+  <rect x="0" y="45" width="15" height="3" fill="#5a3d22"/><rect x="1" y="48" width="2" height="8" fill="#3e2a17"/><rect x="12" y="48" width="2" height="8" fill="#3e2a17"/>
+  <path d="M7 45L8 43H13L14 45Z" fill="#e4d6b2"/><rect x="10" y="43" width="1" height="2" fill="#9b2d22"/>
+  <rect x="3" y="39" width="2" height="6" fill="#efe3c3"/><rect x="3.5" y="38" width="1" height="1" fill="#3a2a18"/>
+  <path d="M4 33Q6 35.5 5 37.5Q4 38.5 3 37.5Q2 35.5 4 33Z" fill="#f2b84b"/><rect x="3.5" y="36" width="1" height="1.5" fill="#fff1c8"/>
+  <!-- le sorcier, de dos, face à la fenêtre -->
+  <circle cx="30" cy="17" r="5" fill="url(#orbe)"/>
+  <rect x="29.5" y="17" width="1.6" height="41" fill="#5a3a1e"/><rect x="29" y="15.5" width="2.6" height="2.6" fill="#f0c674"/>
+  <path d="M35 31L49 31L54 59L30 59Z" fill="#8e241d"/>
+  <path d="M35 31L39 31L36 59L30 59Z" fill="#b5392c"/>
+  <g fill="#6a1914"><rect x="42" y="37" width="1" height="21"/><rect x="47" y="41" width="1" height="17"/><rect x="39" y="45" width="1" height="13"/></g>
+  <path d="M30 59H54L55 61H29Z" fill="#6a1914"/>
+  <!-- bras et main sur le bâton -->
+  <path d="M35 33L31 35L31 38L36 36Z" fill="#8e241d"/><rect x="30" y="34" width="2" height="2" fill="#d9b48a"/>
+  <!-- barbe qui dépasse, côté fenêtre -->
+  <path d="M35 29L38 29L37 37L35 41L34 36Z" fill="#d8d2c0"/><path d="M35 33L36 33L35 41L34 36Z" fill="#a9a290"/>
+  <!-- chapeau : large bord, pointe recourbée -->
+  <path d="M31 29.5Q42 26 54 29.5Q42 32 31 29.5Z" fill="#6e1c16"/>
+  <path d="M32 29Q42 26.5 53 29Q42 30.5 32 29Z" fill="#9b2a22"/>
+  <path d="M37 28Q39 19 43 13Q46 9 50 9Q47 12 46 17Q45 23 48 28Z" fill="#9b2a22"/>
+  <path d="M37 28Q39 19 43 13Q44.5 11 46 10Q43 16 41.5 28Z" fill="#c2493a"/>
+  <rect x="37.5" y="26.5" width="10.5" height="1.6" fill="#5a1611"/>
+  <rect x="44" y="26.6" width="1.4" height="1.4" fill="#e2bb63"/>
+</svg>

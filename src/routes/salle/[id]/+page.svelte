@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto, invalidateAll, replaceState } from '$app/navigation';
+  import { goto, refreshAll, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount, tick } from 'svelte';
   import Message from '#lib/components/Message.svelte';
@@ -219,7 +219,7 @@
           await recharger();
           direct = null;
           enCours = false;
-          invalidateAll();
+          refreshAll();
           return;
       }
       await tick();
@@ -294,12 +294,12 @@
     renommer = false;
     if (titre.trim() && titre !== data.conversation.titre) {
       await api(`/api/salle/${data.conversation.id}`, { method: 'PATCH', json: { titre } });
-      invalidateAll();
+      refreshAll();
     }
   }
   async function epingler() {
     await api(`/api/salle/${data.conversation.id}`, { method: 'PATCH', json: { epinglee: !data.conversation.epinglee } });
-    invalidateAll();
+    refreshAll();
   }
   async function supprimer() {
     if (!confirm('Effacer définitivement cette séance, ici ET dans l’historique de Merlin (Hermes) ?')) return;
@@ -402,7 +402,7 @@
     />
     <nav>
       {#each listeSeances as c (c.id)}
-        <a href="/salle/{c.id}" class:actif={c.id === data.conversation.id} data-sveltekit-replacestate={listeOuverte ? 'true' : 'false'}>
+        <a href="/salle/{c.id}" class:actif={c.id === data.conversation.id} data-sveltekit-replacestate={listeOuverte ? 'true' : 'false'} draggable="false">
           <span class="ligne-t">
             {#if c.epinglee}<Icone nom="epingle" taille={13} />{/if}
             <span class="t">{c.titre}</span>

@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import Icone from './Icone.svelte';
   import { toast } from '#lib/client/direct.svelte.ts';
+  import { creerDictee } from '#lib/client/dictee.ts';
   import type { Depot } from '#lib/shared/types.ts';
 
   let {
@@ -35,7 +36,6 @@
   let survolDepot = $state(false);
   let dictee = $state(false);
   let dicteeDispo = $state(false);
-  let reco: any = null;
   let tactile = $state(false);
 
   export function remplir(t: string) {
@@ -76,6 +76,7 @@
 
   async function envoyer() {
     if (!pret) return;
+    if (dictee) moteur.annuler(); // un résultat en retard ne doit pas réécrire le champ après l'envoi
     const ok = await onenvoyer(composer(), pieces.map((p) => p.id));
     if (ok) {
       texte = '';
@@ -121,42 +122,28 @@
     }
   }
 
-  function basculerDictee() {
-    if (dictee) {
-      reco?.stop();
-      return;
-    }
-    const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
-    if (!SR) return;
-    reco = new SR();
-    reco.lang = 'fr-CA';
-    reco.continuous = true;
-    reco.interimResults = true;
-    const base = texte ? texte.replace(/\s*$/, ' ') : '';
-    let final = '';
-    reco.onresult = (ev: any) => {
-      let provisoire = '';
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const r = ev.results[i];
-        if (r.isFinal) final += r[0].transcript;
-        else provisoire += r[0].transcript;
-      }
-      texte = base + final + provisoire;
+  // Dictée : voir #lib/client/dictee.ts (sessions relancées, sans doublons).
+  let baseDictee = '';
+  const moteur = creerDictee({
+    continu: !(typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches),
+    surTexte: (t) => {
+      texte = baseDictee + t;
       ajuster();
-    };
-    reco.onend = () => (dictee = false);
-    reco.onerror = (ev: any) => {
-      dictee = false;
-      if (ev.error !== 'no-speech' && ev.error !== 'aborted') toast('Dictée', `Erreur : ${ev.error}`, 'alerte');
-    };
-    reco.start();
+    },
+    surFin: () => (dictee = false),
+    surErreur: (m) => toast('Dictée', m, 'alerte')
+  });
+  function basculerDictee() {
+    if (dictee) return moteur.arreter();
+    baseDictee = texte.trim() ? texte.replace(/\s*$/, ' ') : '';
     dictee = true;
+    moteur.demarrer();
   }
 
   onMount(() => {
-    dicteeDispo = !!((window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition);
+    dicteeDispo = moteur.disponible;
     tactile = matchMedia('(pointer: coarse)').matches;
-    return () => reco?.abort?.();
+    return () => moteur.annuler();
   });
 
   const lettres = $derived(qcm?.map((o) => o.lettre) ?? ['A', 'B', 'C', 'D', 'E']);
@@ -220,11 +207,14 @@
     <textarea
       bind:this={zone}
       bind:value={texte}
-      oninput={ajuster}
+      oninput={() => {
+        if (dictee) moteur.annuler(); // on tape au clavier : la dictée s'efface devant
+        ajuster();
+      }}
       onkeydown={clavier}
       onpaste={coller}
       rows="1"
-      placeholder={epreuve ? 'Ta pensée brute, en vrac (même incomplète)…' : tactile ? 'Écris à Merlin…' : 'Écris à Merlin… (glisse ou colle une photo de tes notes)'}
+      placeholder={dictee ? 'Je t’écoute… (touche le micro pour arrêter)' : epreuve ? 'Ta pensée brute, en vrac (même incomplète)…' : tactile ? 'Écris à Merlin…' : 'Écris à Merlin… (glisse ou colle une photo de tes notes)'}
       enterkeyhint={tactile ? 'enter' : 'send'}
       aria-label="Message"
     ></textarea>
@@ -234,8 +224,14 @@
     <button class="bouton discret petit" onclick={() => fichierInput.click()} title="Joindre une photo, un PDF, du code" aria-label="Joindre un fichier"><Icone nom="trombone" taille={19} /></button>
     <input bind:this={fichierInput} type="file" multiple hidden accept="image/*,.pdf,.py,.c,.h,.cpp,.hpp,.java,.js,.ts,.vhd,.vhdl,.v,.sv,.asm,.s,.txt,.md,.csv,.json,.ipynb,.kicad_sch" onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) televerser(f); (e.target as HTMLInputElement).value = ''; }} />
     {#if dicteeDispo}
-      <button class="bouton discret petit" class:rec={dictee} onclick={basculerDictee} title="Dicter (fr-CA)" aria-label={dictee ? 'Arrêter la dictée' : 'Dicter'} aria-pressed={dictee}><Icone nom="micro" taille={19} /></button>
+      <button class="bouton discret petit" class:rec={dictee} onclick={basculerDictee} title={dictee ? 'Arrêter la dictée' : 'Dicter'} aria-label={dictee ? 'Arrêter la dictée' : 'Dicter'} aria-pressed={dictee}><Icone nom="micro" taille={19} /></button>
     {/if}
+    <button
+      class="bouton discret petit"
+      disabled={enCours}
+      onclick={() => onenvoyer('Montre-moi ça en simulation : crée une simulation interactive de ce qu’on est en train de voir, avec nos valeurs, et fais-moi prédire avant de manipuler.', [])}
+      title="Demander à Merlin une simulation de ce qu’on voit"
+      aria-label="Demander une simulation"><Icone nom="simulation" taille={19} /></button>
     <button class="bouton petit" class:epreuve-on={epreuve} onclick={() => (epreuve = !epreuve)} aria-pressed={epreuve} title="Répondre à une épreuve : réponse · confiance · pensée">
       <Icone nom="eclair" taille={15} /> Épreuve
     </button>

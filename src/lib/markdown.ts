@@ -148,7 +148,9 @@ export function rendre(md: string, opts: OptionsRendu = {}): string {
   let m = simple ? cache.get('_') : undefined;
   if (!m) m = creer(opts);
   if (simple) cache.set('_', m);
-  return m.parse(md ?? '', { async: false }) as string;
+  // Les tableaux défilent à l'horizontale au lieu d'écraser leurs colonnes (le HTML brut étant
+  // échappé, seules les balises <table> produites par le rendu sont concernées).
+  return (m.parse(md ?? '', { async: false }) as string).replace(/<table>/g, '<div class="tableau"><table>').replace(/<\/table>/g, '</table></div>');
 }
 
 /** Une ligne de Markdown en ligne (options de QCM) : maths, gras, code ; HTML échappé. */

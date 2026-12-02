@@ -3,7 +3,7 @@
   // et historique git pour les fichiers du grimoire.
   import type { Snippet } from 'svelte';
   import { onMount } from 'svelte';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import Editeur from './Editeur.svelte';
   import Markdown from './Markdown.svelte';
   import Icone from './Icone.svelte';
@@ -60,7 +60,7 @@
       conflit = false;
       mode = 'lire';
       toast('Enregistré', source === 'profil' ? 'Merlin le verra au début de sa prochaine session.' : '');
-      invalidateAll();
+      refreshAll();
     } catch (e) {
       if ((e as { status?: number }).status === 409) conflit = true;
       else toast('Échec', (e as Error).message, 'alerte');

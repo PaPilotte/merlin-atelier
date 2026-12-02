@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { goto, invalidateAll } from '$app/navigation';
+  import { goto, refreshAll } from '$app/navigation';
   import SimulationVue from '#lib/components/SimulationVue.svelte';
   import Icone from '#lib/components/Icone.svelte';
   import { api, dateRelative } from '#lib/client/api.ts';
@@ -23,7 +23,7 @@
         json: { ...data.sim, slug: data.sim.slug, ...(data.sim.mode === 'html' ? { html: v.html } : { params: v }), auteur: data.sim.auteur }
       });
       editer = false;
-      invalidateAll();
+      refreshAll();
     } catch (e) {
       erreur = (e as Error).message;
     }

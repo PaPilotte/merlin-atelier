@@ -48,7 +48,7 @@ export function arreter(conversation: string) {
 
 // Envoyé à chaque tour : à garder court (le détail est dans le skill merlin-atelier, chargé au besoin).
 const INSTRUCTIONS =
-  "Canal : l'Atelier (interface web de Pat ; Markdown rendu, maths en LaTeX : $…$ en ligne, $$…$$ en bloc). Outils mcp_atelier_* et conventions : skill merlin-atelier.";
+  "Canal : l'Atelier (interface web de Pat ; Markdown rendu, maths en LaTeX : $…$ en ligne, $$…$$ en bloc). Fais manipuler : mcp_atelier_simulation_creer dès qu'une idée se voit. Outils et conventions : skill merlin-atelier.";
 
 const NOMS_OUTILS: [RegExp, string][] = [
   [/^mcp_moodle_/, 'Moodle'],

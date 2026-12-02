@@ -35,7 +35,7 @@ const sur =
     }
   };
 
-const serveur = new McpServer({ name: 'atelier', version: '0.5.0' });
+const serveur = new McpServer({ name: 'atelier', version: '0.6.0' });
 
 serveur.registerTool(
   'composants',
@@ -52,8 +52,10 @@ serveur.registerTool(
   {
     title: 'Créer et afficher une simulation',
     description:
-      'Crée (ou modifie, même `slug`) une simulation, l’enregistre et l’affiche à côté du chat. `composant` + `params` de préférence ; ' +
-      'sinon `html` autonome (aucun réseau ; bibliothèques via cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com).',
+      'Crée (ou modifie, même `slug`) une simulation interactive et l’affiche à côté du chat. `composant` : transformation-2d {matrice, masquer}, ' +
+      'fonction {expressions:[{f}], parametres}, circuit-logique {entrees, sorties}, neurone-lif {courant_na, courant}, hopfield {motifs}, ' +
+      'systeme-dynamique {dx, dy, parametres}, trace-code {code, etapes}. Sans `params` : l’exemple du composant ; détail : composants(nom). ' +
+      'Sinon `html` autonome (aucun réseau ; bibliothèques via cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com).',
     inputSchema: {
       titre: z.string(),
       description: z.string().optional().describe('Quoi observer, quoi prédire'),
@@ -68,7 +70,8 @@ serveur.registerTool(
   sur(async (a) => {
     const mode = a.html ? 'html' : 'composant';
     const r = await appel('POST', '/simulations', { ...a, mode });
-    return texte(`Enregistrée : ${r.slug}${r.affichee ? ', affichée' : ''}.`);
+    const notes = (r.notes as string[] | undefined) ?? [];
+    return texte(`Enregistrée : ${r.slug}${r.affichee ? ', affichée' : ''}.${notes.length ? ' ' + notes.join(' · ') : ''} Fais prédire avant de manipuler.`);
   })
 );
 

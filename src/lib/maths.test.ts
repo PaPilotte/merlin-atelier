@@ -24,6 +24,12 @@ describe('LaTeX', () => {
     expect(rendre('$\\href{javascript:alert(1)}{x}$')).not.toMatch(/<a\s|href=/);
     expect(rendre('$x$ <script>alert(1)</script>')).not.toContain('<script>');
   });
+  it('enveloppe les tableaux pour le défilement horizontal', () => {
+    const h = rendre('| a | b |\n|---|---|\n| $\\lambda$ | 2 |');
+    expect(h).toMatch(/^<div class="tableau"><table>[\s\S]*<\/table><\/div>/);
+    expect(estMaths(h)).toBe(true);
+    expect(rendre('<table>x</table>')).not.toContain('<table>'); // HTML brut toujours échappé
+  });
   it('rend les options de QCM', () => {
     expect(estMaths(rendreLigne('$\\lambda = 2$'))).toBe(true);
     expect(rendreLigne('<b>x</b>')).not.toContain('<b>');

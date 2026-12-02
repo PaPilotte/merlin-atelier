@@ -579,10 +579,24 @@ kbd {
   padding: 0.1em 0.35em;
   border-radius: 4px;
 }
+/* Un tableau garde des colonnes lisibles et défile à l'horizontale si l'écran est trop étroit */
+.prose .tableau {
+  margin: 0 0 0.8em;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  border-radius: var(--r-petit);
+  background:
+    linear-gradient(90deg, var(--fond) 30%, transparent) left / 1.2rem 100% no-repeat local,
+    linear-gradient(-90deg, var(--fond) 30%, transparent) right / 1.2rem 100% no-repeat local,
+    linear-gradient(90deg, color-mix(in srgb, var(--encre) 14%, transparent), transparent) left / 0.6rem 100% no-repeat scroll,
+    linear-gradient(-90deg, color-mix(in srgb, var(--encre) 14%, transparent), transparent) right / 0.6rem 100% no-repeat scroll;
+}
 .prose table {
   border-collapse: collapse;
-  display: block;
-  overflow-x: auto;
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
   font-size: 0.93em;
 }
 .prose th,
@@ -590,6 +604,10 @@ kbd {
   border: 1px solid var(--bord);
   padding: 0.35em 0.6em;
   text-align: left;
+  overflow-wrap: normal;
+  word-break: normal;
+  max-width: 20rem;
+  vertical-align: top;
 }
 .prose th {
   background: var(--surface-2);

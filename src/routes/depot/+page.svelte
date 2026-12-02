@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { invalidateAll, goto } from '$app/navigation';
+  import { refreshAll, goto } from '$app/navigation';
   import { page } from '$app/state';
   import Icone from '#lib/components/Icone.svelte';
   import { api, dateRelative, taille } from '#lib/client/api.ts';
@@ -43,7 +43,7 @@
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message ?? r.statusText);
       toast(`${l.length} fichier${l.length > 1 ? 's' : ''} déposé${l.length > 1 ? 's' : ''}`, 'Merlin peut les lire (outil mcp_atelier_depots).');
       note = '';
-      invalidateAll();
+      refreshAll();
     } catch (e) {
       toast('Échec', (e as Error).message, 'alerte');
     } finally {
@@ -54,13 +54,13 @@
     if (!detail) return;
     await api(`/api/depot/${detail.id}`, { method: 'PATCH', json: { note: noteDetail } });
     toast('Note enregistrée');
-    invalidateAll();
+    refreshAll();
   }
   async function supprimer() {
     if (!detail || !confirm(`Supprimer « ${detail.nom} » du serveur ?`)) return;
     await api(`/api/depot/${detail.id}`, { method: 'DELETE' });
     goto('/depot');
-    invalidateAll();
+    refreshAll();
   }
   const icone = (g: string) => (g === 'image' ? 'image' : g === 'code' ? 'code' : 'fichier');
 </script>
