@@ -80,6 +80,8 @@ absentes de la carte.
   (`/context`, `/usage`), `/title`, `/branch`, `/retry`, `/save`, `/stop`, `/steer`, `/approve`, `/deny`,
   `/quit`, `/skills`, `/toolsets`, `/version`, `/refine`, `/plan`, `/learn`, `/help`. Celles que l'API
   d'Hermes ne permet pas (`/compress`, `/undo`, `/personality`, `/yolo`, `/queue`…) sont listées avec la raison.
+- **Copier, modifier, supprimer** un message (icônes sous chaque bulle). Hermes ne sait pas effacer un
+  échange de sa mémoire : l'Atelier le retire du fil et une courte note prévient Merlin au message suivant.
 - Le streaming de la réponse, avec les outils utilisés (Moodle, lecture, grimoire…) en puces repliables.
 - Le **mode Épreuve** : lettre A–E, curseur de confiance, pensée brute. Le message part au format
   `B · 70% · pensée`, celui des skills.

@@ -13,8 +13,11 @@
     commentaires = [],
     reflechit = false,
     onouvrir,
-    onrepondre
+    onrepondre,
+    onaction
   }: {
+    /** copier (tous), modifier ou supprimer (messages de Pat) */
+    onaction?: (a: 'copier' | 'modifier' | 'supprimer') => void;
     /** Pat répond à une demande de Merlin (approbation d'une commande, question) */
     onrepondre?: (id: string, reponse: string) => void;
     m: Pick<MessageChat, 'role' | 'contenu' | 'outils' | 'pieces' | 'statut' | 'cree' | 'extras'>;
@@ -197,7 +200,18 @@
     {#if m.statut !== 'ok'}
       <p class="statut {m.statut}">{m.statut === 'interrompu' ? 'Interrompu.' : m.statut === 'incomplet' ? 'Réponse incomplète (budget d’itérations atteint).' : 'Erreur.'}</p>
     {/if}
-    {#if heure && !enDirect}<span class="heure muet">{heure}</span>{/if}
+    {#if !enDirect && (heure || onaction)}
+      <div class="pied">
+        {#if onaction}
+          <button class="action" onclick={() => onaction('copier')} aria-label="Copier" title="Copier"><Icone nom="copier" taille={14} /></button>
+          {#if m.role === 'user'}
+            <button class="action" onclick={() => onaction('modifier')} aria-label="Modifier" title="Modifier et renvoyer"><Icone nom="crayon" taille={14} /></button>
+            <button class="action" onclick={() => onaction('supprimer')} aria-label="Supprimer" title="Supprimer ce message et sa réponse"><Icone nom="poubelle" taille={14} /></button>
+          {/if}
+        {/if}
+        {#if heure}<span class="heure muet">{heure}</span>{/if}
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -454,20 +468,41 @@
   .statut.erreur {
     color: var(--danger);
   }
-  .heure {
-    display: block;
-    font-size: 0.7rem;
+  .pied {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.1rem;
     margin-top: 0.2rem;
-    text-align: right;
     opacity: 0;
     transition: opacity 0.15s;
   }
-  .message:hover .heure {
+  .message:hover .pied,
+  .pied:focus-within {
     opacity: 1;
   }
-  /* Pas de survol au doigt : l'heure reste visible, discrètement. */
+  .heure {
+    font-size: 0.7rem;
+    margin-left: 0.3rem;
+  }
+  .action {
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--encre-3);
+    cursor: pointer;
+  }
+  .action:hover {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  /* Pas de survol au doigt : les actions restent visibles, discrètement. */
   @media (hover: none) {
-    .heure {
+    .pied {
       opacity: 0.7;
     }
   }

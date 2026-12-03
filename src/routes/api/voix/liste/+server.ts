@@ -7,6 +7,6 @@ export async function GET() {
     const l = await listeVoix();
     return json({ disponible: true, ...l, choisie: voixChoisie() || l.defaut });
   } catch (e) {
-    error(502, (e as Error).message);
+    error(424, (e as Error).message);
   }
 }

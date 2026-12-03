@@ -174,12 +174,12 @@ export async function effacerConversation(conversation: string): Promise<boolean
       headers: config.hermesKey ? { Authorization: `Bearer ${config.hermesKey}` } : {},
       signal: AbortSignal.timeout(15_000)
     }).catch((e) => {
-      throw Object.assign(new Error(`Hermes ne répond pas (${(e as Error).message}) : rien n'a été effacé.`), { status: 502 });
+      throw Object.assign(new Error(`Hermes ne répond pas (${(e as Error).message}) : rien n'a été effacé.`), { status: 424 });
     });
     // 404 : déjà effacé chez Hermes (une session emporte ses sessions dérivées).
     if (!rep.ok && rep.status !== 404)
       throw Object.assign(new Error(`Hermes a refusé l'effacement (${rep.status}) : rien n'a été effacé. ${(await rep.text().catch(() => '')).slice(0, 200)}`), {
-        status: 502
+        status: 424
       });
   }
   db().prepare('DELETE FROM conversations WHERE id = ?').run(conversation);
@@ -239,6 +239,12 @@ export async function envoyer(conversation: string, texte: string, piecesIds: st
         .join('\n');
   }
   if (options.voix) lignes += consigneVoix();
+  // Pat a retiré ou réécrit un message : Hermes en garde la trace, on dit à Merlin de l'ignorer.
+  const note = (d.prepare('SELECT note_hermes FROM conversations WHERE id = ?').get(conversation) as { note_hermes: string | null } | undefined)?.note_hermes;
+  if (note) {
+    lignes = `[Note de l’Atelier : ${note}]\n\n${lignes}`;
+    d.prepare('UPDATE conversations SET note_hermes = NULL WHERE id = ?').run(conversation);
+  }
   contenu.push({ type: 'input_text', text: lignes });
   for (const p of pieces) {
     if (p.genre === 'image') {
@@ -437,17 +443,34 @@ export async function repondre(conversation: string, id: string, reponse: string
   const e = tour.extras.deroule![i] as Extract<Etape, { genre: 'approbation' | 'question' }>;
   etape(tour, { ...e, etat: 'envoi' } as Etape, i);
   const champ = ctl.kind === 'approval' ? 'choice' : 'answer';
-  try {
-    let corps: Record<string, unknown>;
-    if (ctl.source === 'controles') {
-      // génération à jour juste avant de répondre (elle change si le tour a été relancé)
-      const st = await hermesJson<Record<string, any>>(`/v1/runs/${encodeURIComponent(tour.run)}`).catch(() => null);
-      corps = { request_id: ctl.requestId, execution_generation: st?.execution_generation ?? ctl.generation, [champ]: reponse };
-    } else corps = { [champ]: reponse, ...(ctl.requestId ? { request_id: ctl.requestId } : {}) };
-    await hermesJson(`/v1/runs/${encodeURIComponent(tour.run)}/${ctl.kind === 'approval' ? 'approval' : 'clarify'}`, { method: 'POST', json: corps });
-  } catch (err) {
+  const chemin = `/v1/runs/${encodeURIComponent(tour.run)}/${ctl.kind === 'approval' ? 'approval' : 'clarify'}`;
+  // Deux formats selon le mode d'Hermes : « authority » exige exactement request_id + la génération
+  // d'exécution (lue juste avant, elle change si le tour est relancé) ; le mode classique, le choix seul.
+  const st = await hermesJson<Record<string, any>>(`/v1/runs/${encodeURIComponent(tour.run)}`).catch(() => null);
+  const generation = typeof st?.execution_generation === 'number' ? st.execution_generation : ctl.generation;
+  const requestId = ctl.requestId ?? (st?.pending_controls ?? []).find((p: any) => p.kind === ctl.kind)?.prompt_id;
+  const authority = { request_id: requestId, execution_generation: generation, [champ]: reponse };
+  const classique = { [champ]: reponse, ...(requestId ? { request_id: requestId } : {}) };
+  const essais = typeof generation === 'number' && requestId ? [authority, classique] : [classique, ...(requestId ? [authority] : [])];
+  let derniere: Error | null = null;
+  for (const corps of essais) {
+    if (corps === authority && typeof generation !== 'number') continue;
+    try {
+      await hermesJson(chemin, { method: 'POST', json: corps });
+      derniere = null;
+      break;
+    } catch (err) {
+      derniere = err as Error;
+      // un refus de format (400) ou d'état (409) : on tente l'autre format ; le reste est définitif
+      const s = (err as { status?: number }).status;
+      if (s !== 400 && s !== 409 && s !== 422) break;
+    }
+  }
+  if (derniere) {
     etape(tour, { ...e, etat: 'attente' } as Etape, i);
-    throw Object.assign(new Error(`Hermes n’a pas pris la réponse : ${(err as Error).message}`), { status: 502 });
+    const corps = (derniere as { corps?: any }).corps;
+    const code = corps?.error?.code ?? corps?.code;
+    throw Object.assign(new Error(`Hermes refuse la réponse${code ? ` (${code})` : ''} : ${derniere.message}`), { status: 424 });
   }
   tour.signal = Date.now();
   etape(tour, { ...e, reponse, etat: ctl.kind === 'clarify' ? 'repondue' : reponse === 'deny' ? 'refusee' : 'accordee' } as Etape, i);
@@ -458,7 +481,7 @@ export async function orienter(conversation: string, texte: string) {
   const tour = tourEnCours(conversation);
   if (!tour?.run) throw Object.assign(new Error('Merlin ne travaille pas en ce moment.'), { status: 409 });
   await hermesJson(`/v1/runs/${encodeURIComponent(tour.run)}/steer`, { method: 'POST', json: { input: texte } }).catch((err) => {
-    throw Object.assign(new Error(`Hermes n’a pas pris la consigne : ${(err as Error).message}`), { status: 502 });
+    throw Object.assign(new Error(`Hermes n’a pas pris la consigne : ${(err as Error).message}`), { status: 424 });
   });
   etape(tour, { genre: 'commentaire', texte: `↪ Tu as glissé : « ${texte} »` });
 }

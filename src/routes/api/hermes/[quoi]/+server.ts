@@ -22,6 +22,6 @@ export async function GET({ params, url }) {
     cache.set(params.quoi, { t: Date.now(), v });
     return json(v);
   } catch (e) {
-    error(502, `Hermes : ${(e as Error).message}`);
+    error(424, `Hermes : ${(e as Error).message}`);
   }
 }

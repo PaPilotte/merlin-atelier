@@ -244,6 +244,7 @@
       source?.close();
       messages = data.messages;
       enCours = data.enCours;
+      edition = null;
       direct = null;
       qcmEvt = null;
       progEvt = null;
@@ -287,22 +288,19 @@
   $effect(() => {
     if (qcm) epreuve = true;
   });
-  // Quand Merlin finit par une question (épreuve, prédiction, sondage), le champ de pensée
-  // s'ouvre avec la confiance : c'est elle qui lui montre le bord de ta compréhension.
-  const estQuestion = (md: string) =>
-    md
-      .replace(/```[\s\S]*?```/g, '')
-      .trim()
-      .split('\n')
-      .filter((l) => l.trim())
-      .slice(-2)
-      .some((l) => l.includes('?'));
+  // Le champ de pensée (réponse · confiance · pensée) ne s'ouvre de lui-même que pour une vraie
+  // épreuve : un QCM, ou une question où Merlin demande ta confiance ou ta pensée brute.
+  // Pour une simple question (« on continue ? »), il reste fermé : le bouton « Épreuve » l'ouvre.
+  const demandeEpreuve = (md: string) => {
+    const fin = md.replace(/```[\s\S]*?```/g, '').trim().slice(-500);
+    return fin.includes('?') && /confiance|pensée brute|·\s*\d{0,3}\s*%|\b\d{1,3}\s?%\s*·|épreuve/i.test(fin);
+  };
   let dernierAuto = 0;
   $effect(() => {
     const d = messages.at(-1);
     if (enCours || d?.role !== 'assistant' || d.id === dernierAuto) return;
     dernierAuto = d.id;
-    if (estQuestion(d.contenu)) epreuve = true;
+    if (demandeEpreuve(d.contenu)) epreuve = true;
   });
 
   // ─── Défilement ───────────────────────────────────────────────────────
@@ -499,7 +497,52 @@
     };
   }
 
+  // ─── Copier, modifier, supprimer un message (comme un chat classique) ───
+  let edition = $state<MessageChat | null>(null);
+  async function actionMessage(m: MessageChat, a: 'copier' | 'modifier' | 'supprimer') {
+    if (a === 'copier') {
+      try {
+        await navigator.clipboard.writeText(m.contenu);
+        toast('Copié', '', 'info');
+      } catch {
+        toast('Copie impossible', 'Le navigateur refuse l’accès au presse-papiers.', 'alerte');
+      }
+      return;
+    }
+    if (enCours) return toast('Patience', 'Merlin répond encore : attends la fin du tour.', 'info');
+    if (a === 'modifier') {
+      edition = m;
+      composeur.remplir(m.contenu);
+      for (const p of m.pieces) composeur.joindre(p);
+      return;
+    }
+    if (!confirm('Supprimer ce message et la réponse de Merlin ?')) return;
+    try {
+      await api(`/api/salle/${data.conversation.id}/message/${m.id}?mode=supprimer`, { method: 'DELETE' });
+      if (edition?.id === m.id) annulerEdition();
+      await recharger();
+    } catch (e) {
+      toast('Suppression impossible', (e as Error).message, 'alerte');
+    }
+  }
+  function annulerEdition() {
+    edition = null;
+    composeur.vider();
+  }
+
   async function envoyer(texte: string, pieces: string[], parle = false): Promise<boolean> {
+    if (edition) {
+      // le message modifié et tout ce qui le suit disparaissent avant l'envoi de la nouvelle version
+      const id = edition.id;
+      try {
+        await api(`/api/salle/${data.conversation.id}/message/${id}?mode=modifier`, { method: 'DELETE' });
+      } catch (e) {
+        toast('Modification impossible', (e as Error).message, 'alerte');
+        return false;
+      }
+      edition = null;
+      messages = messages.filter((m) => m.id < id);
+    }
     // En conversation, ce qui est tapé reçoit aussi une réponse dite à voix haute.
     const vocal = parle || (convActive && etatConv !== 'pause');
     if (parle && enCours) {
@@ -840,7 +883,7 @@
           </div>
         {/if}
         {#each messages as m (m.id)}
-          <Message {m} titres={data.titres} {existants} onouvrir={afficher} onrepondre={repondre} />
+          <Message {m} titres={data.titres} {existants} onouvrir={afficher} onrepondre={repondre} onaction={m.id > 0 ? (a) => actionMessage(m, a) : undefined} />
         {/each}
         {#if direct}
           <Message
@@ -925,6 +968,12 @@
             onaction={actionCommande}
             onfermer={() => (menuCmd = null)}
           />
+        {/if}
+        {#if edition}
+          <div class="edition">
+            <Icone nom="crayon" taille={14} /> <span>Modification d’un message : la suite de la conversation sera remplacée.</span>
+            <button class="bouton discret" onclick={annulerEdition}>Annuler</button>
+          </div>
         {/if}
         <Composeur
           bind:this={composeur}
@@ -1550,6 +1599,23 @@
     position: relative;
     max-width: 820px;
     margin: 0 auto;
+  }
+  .edition {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: 820px;
+    width: 100%;
+    margin: 0 auto 0.4rem;
+    padding: 0.3rem 0.4rem 0.3rem 0.9rem;
+    border-left: 3px solid var(--accent);
+    background: var(--surface);
+    border-radius: 6px;
+    color: var(--encre-2);
+    font-size: 0.85rem;
+  }
+  .edition span {
+    flex: 1;
   }
   /* Merlin attend une réponse : un rappel au-dessus de la zone de saisie */
   .attente-merlin {

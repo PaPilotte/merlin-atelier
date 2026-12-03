@@ -51,7 +51,8 @@ export function db(): Database.Database {
   if (!colonnes.includes('extras')) d.exec("ALTER TABLE messages ADD COLUMN extras TEXT NOT NULL DEFAULT '{}'");
   // Session Hermes de la séance (flux de session : approbations, questions, déroulé) et réglages de commandes.
   const colConv = (d.prepare('PRAGMA table_info(conversations)').all() as { name: string }[]).map((c) => c.name);
-  for (const c of ['session_hermes', 'modele', 'fournisseur', 'raisonnement'])
+  // note_hermes : ce que Merlin doit savoir au prochain tour (message retiré ou réécrit par Pat)
+  for (const c of ['session_hermes', 'modele', 'fournisseur', 'raisonnement', 'note_hermes'])
     if (!colConv.includes(c)) d.exec(`ALTER TABLE conversations ADD COLUMN ${c} TEXT`);
   g.__atelierDb = d;
   return d;

@@ -15,7 +15,7 @@ export async function POST({ params, request }) {
     try {
       await f();
     } catch (e) {
-      error(502, `Hermes : ${(e as Error).message}`);
+      error(424, `Hermes : ${(e as Error).message}`);
     }
   };
 

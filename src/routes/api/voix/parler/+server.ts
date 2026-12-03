@@ -12,7 +12,7 @@ export async function POST({ request }) {
     r = await parler(t, String(voix ?? ''), request.signal);
   } catch (e) {
     if (request.signal.aborted) error(499, 'Annulé');
-    error(502, `Le serveur vocal ne répond pas : ${(e as Error).message}`);
+    error(424, `Le serveur vocal ne répond pas : ${(e as Error).message}`);
   }
   if (!r.ok || !r.body) error(r.status === 400 ? 400 : 502, (await r.text().catch(() => '')).slice(0, 200) || 'Synthèse impossible');
   return new Response(r.body, {

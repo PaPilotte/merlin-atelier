@@ -11,6 +11,6 @@ export async function POST({ request }) {
   try {
     return json({ texte: await transcrire(audio, type) });
   } catch (e) {
-    error(502, (e as Error).message);
+    error(424, (e as Error).message);
   }
 }
