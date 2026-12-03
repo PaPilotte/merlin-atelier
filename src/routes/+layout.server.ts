@@ -1,11 +1,25 @@
 import { resume } from '#lib/server/grimoire.ts';
+import { lireReglage } from '#lib/server/db.ts';
+import { transcriptionDisponible } from '#lib/server/transcription.ts';
+import { config } from '#lib/server/config.ts';
 
 export function load({ locals }) {
-  let dues = 0;
+  let dues: string[] = [];
   try {
-    dues = resume().dues.length;
+    dues = resume().dues.map((n) => n.slug);
   } catch {
     /* grimoire absent */
   }
-  return { utilisateur: locals.user?.email ?? '', dues };
+  // Pastille du grimoire : par défaut, seulement les notions arrivées à échéance depuis la dernière visite.
+  const mode = lireReglage<'nouvelles' | 'toutes' | 'aucune'>('pastille_forge', 'nouvelles');
+  const vues = new Set(lireReglage<string[]>('dues_vues', []));
+  const pastille = mode === 'aucune' ? 0 : mode === 'toutes' ? dues.length : dues.filter((s) => !vues.has(s)).length;
+  return {
+    utilisateur: locals.user?.email ?? '',
+    prenom: config.prenom,
+    dues: dues.length,
+    pastilleForge: pastille,
+    modePastille: mode,
+    dicteeServeur: transcriptionDisponible()
+  };
 }

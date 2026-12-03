@@ -27,6 +27,11 @@ describe('format de Merlin', () => {
     const q = lireQcm('Que vaut det(2I) en 2D ?\n\nA. 2\nB. 4\nC. 0\nD. 1\nE. je ne sais pas');
     expect(q?.map((x) => x.lettre)).toEqual(['A', 'B', 'C', 'D', 'E']);
     expect(lireQcm('A. seul\nB. deux')).toBeNull();
+    expect(lireQcm('Laquelle est vraie ?\n\n**A)** la première\n**B)** la seconde')?.map((o) => o.lettre)).toEqual(['A', 'B']);
+    expect(lireQcm('Choisis :\n- (a) un\n- (b) deux\n- (c) trois\n\nTa réponse ?')?.map((o) => o.texte)).toEqual(['un', 'deux', 'trois']);
+    expect(lireQcm('Que vaut $x$ ?\nA — $1$\nB — $2$\nC — $3$')?.length).toBe(3);
+    expect(lireQcm('**A** : vrai\n**B** : faux\n**C** : je ne sais pas')?.[1].texte).toBe('faux');
+    expect(lireQcm('A est une matrice.\nB est inversible.\nC aussi.')).toBeNull();
   });
 });
 

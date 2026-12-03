@@ -5,7 +5,7 @@
 import { config } from './config.ts';
 import { db } from './db.ts';
 import { depot, imagePourModele, marquerLu } from './depot.ts';
-import type { MessageChat } from '#lib/shared/types.ts';
+import type { Cible, ExtrasMessage, MessageChat, QcmChat } from '#lib/shared/types.ts';
 
 export type Trame =
   | { t: 'debut'; message: number }
@@ -14,6 +14,9 @@ export type Trame =
   | { t: 'reflexion' }
   | { t: 'outil'; id: string; nom: string; resume: string }
   | { t: 'outil_fin'; id: string }
+  | { t: 'qcm'; qcm: QcmChat }
+  | { t: 'afficher'; cible: Cible }
+  | { t: 'progression'; etape: number; total: number; nom: string }
   | { t: 'fin'; statut: MessageChat['statut']; message: number }
   | { t: 'erreur'; message: string };
 
@@ -23,10 +26,13 @@ interface Tour {
   abonnes: Set<(t: Trame) => void>;
   controle: AbortController;
   fini: boolean;
+  debut: number;
+  extras: ExtrasMessage;
+  pousser?: (t: Trame) => void;
 }
 
 const g = globalThis as unknown as { __tours?: Map<string, Tour> };
-const tours = (g.__tours ??= new Map());
+const tours: Map<string, Tour> = (g.__tours ??= new Map());
 
 export function tourEnCours(conversation: string): Tour | undefined {
   const t = tours.get(conversation);
@@ -40,6 +46,29 @@ export function abonner(conversation: string, f: (t: Trame) => void): (() => voi
   if (t.fini) return () => {};
   t.abonnes.add(f);
   return () => t.abonnes.delete(f);
+}
+
+/**
+ * Rattache ce que Merlin montre (outils mcp_atelier_*) au tour de parole en cours dans l'Atelier :
+ * le navigateur le reçoit dans le flux de la séance (rejoué à la reconnexion) et il est enregistré
+ * avec le message, donc toujours là après un rechargement. Le serveur MCP ne connaît pas la séance :
+ * on prend le tour en cours le plus récent. Retourne false si aucun tour n'est en cours.
+ */
+export function signalerAuTour(t: Extract<Trame, { t: 'qcm' | 'afficher' | 'progression' }>): boolean {
+  const actifs = [...tours.values()].filter((x) => !x.fini && x.pousser).sort((a, b) => b.debut - a.debut);
+  const tour = actifs[0];
+  if (!tour) return false;
+  if (t.t === 'qcm') tour.extras.qcm = t.qcm;
+  else if (t.t === 'progression') tour.extras.progression = { etape: t.etape, total: t.total, nom: t.nom };
+  else {
+    const cle = (c: Cible) => (c.genre === 'markdown' ? JSON.stringify(c) : `${c.genre}:${'slug' in c ? c.slug : c.id}`);
+    const l = (tour.extras.cibles ??= []);
+    const i = l.findIndex((c) => cle(c) === cle(t.cible));
+    if (i >= 0) l[i] = t.cible;
+    else l.push(t.cible);
+  }
+  tour.pousser!(t);
+  return true;
 }
 
 export function arreter(conversation: string) {
@@ -145,7 +174,7 @@ export function creerConversation(titre = 'Nouvelle séance') {
 
 export function messages(conversation: string): MessageChat[] {
   return (db().prepare('SELECT * FROM messages WHERE conversation = ? ORDER BY id').all(conversation) as Record<string, string>[]).map(
-    (r) => ({ ...r, outils: JSON.parse(r.outils), pieces: JSON.parse(r.pieces) }) as unknown as MessageChat
+    (r) => ({ ...r, outils: JSON.parse(r.outils), pieces: JSON.parse(r.pieces), extras: JSON.parse(r.extras || '{}') }) as unknown as MessageChat
   );
 }
 
@@ -191,12 +220,13 @@ export async function envoyer(conversation: string, texte: string, piecesIds: st
     marquerLu(p.id);
   }
 
-  const tour: Tour = { conversation, trames: [], abonnes: new Set(), controle: new AbortController(), fini: false };
+  const tour: Tour = { conversation, trames: [], abonnes: new Set(), controle: new AbortController(), fini: false, debut: Date.now(), extras: {} };
   tours.set(conversation, tour);
   const pousser = (t: Trame) => {
     tour.trames.push(t);
     for (const f of tour.abonnes) f(t);
   };
+  tour.pousser = pousser;
   pousser({ t: 'debut', message: idUser });
   void executer(tour, contenu, pousser);
   return idUser;
@@ -333,8 +363,8 @@ async function executer(tour: Tour, contenu: Record<string, unknown>[], pousser:
 
   const id = Number(
     db()
-      .prepare('INSERT INTO messages (conversation, role, contenu, outils, cree, statut) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(tour.conversation, 'assistant', texte, JSON.stringify(outils), new Date().toISOString(), statut).lastInsertRowid
+      .prepare('INSERT INTO messages (conversation, role, contenu, outils, cree, statut, extras) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(tour.conversation, 'assistant', texte, JSON.stringify(outils), new Date().toISOString(), statut, JSON.stringify(tour.extras)).lastInsertRowid
   );
   db().prepare('UPDATE conversations SET maj = ? WHERE id = ?').run(new Date().toISOString(), tour.conversation);
   tour.fini = true;

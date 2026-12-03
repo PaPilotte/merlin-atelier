@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import Icone from './Icone.svelte';
   import { toast } from '#lib/client/direct.svelte.ts';
-  import { creerDictee } from '#lib/client/dictee.ts';
+  import { creerDictee, type EtatDictee } from '#lib/client/dictee.ts';
   import type { Depot } from '#lib/shared/types.ts';
 
   let {
@@ -13,9 +13,12 @@
     confiance: avecConfiance = true,
     epreuve = $bindable(false),
     lettre = $bindable(''),
+    dicteeServeur = false,
     onenvoyer,
     onstop
   }: {
+    /** la transcription de la dictée est configurée sur le serveur */
+    dicteeServeur?: boolean;
     enCours: boolean;
     qcm?: { lettre: string; texte: string }[] | null;
     /** barre de confiance affichée (Merlin peut l'omettre pour un QCM) */
@@ -34,8 +37,11 @@
   let zone: HTMLTextAreaElement;
   let fichierInput: HTMLInputElement;
   let survolDepot = $state(false);
-  let dictee = $state(false);
-  let dicteeDispo = $state(false);
+  let etatDictee = $state<EtatDictee>('inactif');
+  const dictee = $derived(etatDictee !== 'inactif');
+  let niveau = $state(0);
+  let debutDictee = $state(0);
+  let maintenant = $state(0);
   let tactile = $state(false);
 
   export function remplir(t: string) {
@@ -76,6 +82,7 @@
 
   async function envoyer() {
     if (!pret) return;
+    if (etatDictee === 'transcription') return toast('Dictée', 'Un instant : la transcription arrive.', 'info');
     if (dictee) moteur.annuler(); // un résultat en retard ne doit pas réécrire le champ après l'envoi
     const ok = await onenvoyer(composer(), pieces.map((p) => p.id));
     if (ok) {
@@ -122,26 +129,54 @@
     }
   }
 
-  // Dictée : voir #lib/client/dictee.ts (sessions relancées, sans doublons).
+  // Dictée : voir #lib/client/dictee.ts.
+  // Navigateur : le texte arrive en direct et REMPLACE ce qui suit le texte d'avant la dictée.
+  // Serveur : le texte transcrit est AJOUTÉ à la fin, quand on touche « Terminer ».
   let baseDictee = '';
+  let dernierDicte = ''; // valeur du champ écrite par la dictée : une autre valeur = Pat a tapé
+  const ajouterTexte = (a: string, b: string) => (a.trim() && b ? a.replace(/\s*$/, ' ') + b : a + b);
+  // svelte-ignore state_referenced_locally (le moteur est choisi une fois, au montage)
   const moteur = creerDictee({
-    continu: !(typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches),
-    surTexte: (t) => {
-      texte = baseDictee + t;
-      ajuster();
-    },
-    surFin: () => (dictee = false),
-    surErreur: (m) => toast('Dictée', m, 'alerte')
-  });
+      serveur: dicteeServeur,
+      surTexte: (t) => {
+        texte = moteur.enDirect ? baseDictee + t : ajouterTexte(texte, t);
+        dernierDicte = texte;
+        queueMicrotask(ajuster);
+      },
+      surEtat: (e) => {
+        etatDictee = e;
+        if (e === 'ecoute') debutDictee = maintenant = Date.now();
+      },
+      surErreur: (m) => toast('Dictée', m, 'alerte'),
+      surNiveau: (n) => (niveau = n)
+    });
+  let avantDictee = '';
+  /** « Annuler » : on oublie ce qui a été dicté */
+  function annulerDictee() {
+    moteur.annuler();
+    texte = avantDictee;
+    queueMicrotask(ajuster);
+  }
   function basculerDictee() {
+    if (etatDictee === 'transcription') return;
     if (dictee) return moteur.arreter();
+    avantDictee = texte;
     baseDictee = texte.trim() ? texte.replace(/\s*$/, ' ') : '';
-    dictee = true;
+    dernierDicte = texte;
     moteur.demarrer();
   }
+  // Minuteur affiché pendant l'écoute
+  $effect(() => {
+    if (etatDictee !== 'ecoute') return;
+    const t = setInterval(() => (maintenant = Date.now()), 250);
+    return () => clearInterval(t);
+  });
+  const duree = $derived.by(() => {
+    const s = Math.max(0, Math.floor((maintenant - debutDictee) / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  });
 
   onMount(() => {
-    dicteeDispo = moteur.disponible;
     tactile = matchMedia('(pointer: coarse)').matches;
     return () => moteur.annuler();
   });
@@ -162,7 +197,7 @@
     <div class="pensee">
       {#if qcm}
         <span class="choisie" class:attend={!lettre}>
-          {#if lettre}Réponse <strong>{lettre}</strong>{:else}Choisis une réponse ci-dessus{/if}
+          {#if lettre}Réponse <strong>{lettre}</strong> <button class="retirer" onclick={() => (lettre = '')} aria-label="Retirer la réponse">×</button>{:else}Touche une réponse du QCM{/if}
         </span>
       {:else}
         <div class="reponse" role="radiogroup" aria-label="Réponse">
@@ -203,18 +238,37 @@
     </div>
   {/if}
 
+  {#if dictee}
+    <div class="bandeau-dictee" class:transcrit={etatDictee === 'transcription'} role="status">
+      {#if etatDictee === 'transcription'}
+        <span class="sablier" aria-hidden="true"></span> Transcription…
+      {:else}
+        <span class="onde" aria-hidden="true">
+          {#each [0.55, 0.85, 1, 0.75, 0.5] as k}<i style="transform: scaleY({moteur.enDirect ? 0.35 + 0.65 * k : Math.max(0.18, Math.min(1, niveau * 1.6 * k))})" class:anime={moteur.enDirect}></i>{/each}
+        </span>
+        <span class="mono">{duree}</span>
+        <span class="muet ecoute">Je t’écoute…</span>
+        <span class="espace"></span>
+        <button class="bouton discret petit" onclick={annulerDictee}>Annuler</button>
+        <button class="bouton principal petit" onclick={() => moteur.arreter()}>Terminer</button>
+      {/if}
+    </div>
+  {/if}
+
   <div class="saisie">
     <textarea
       bind:this={zone}
       bind:value={texte}
       oninput={() => {
-        if (dictee) moteur.annuler(); // on tape au clavier : la dictée s'efface devant
+        // On tape au clavier pendant une dictée en direct : elle s'arrête en gardant le texte.
+        // (Certains claviers de téléphone émettent un « input » sans rien changer : on compare la valeur.)
+        if (dictee && moteur.enDirect && texte !== dernierDicte) moteur.annuler();
         ajuster();
       }}
       onkeydown={clavier}
       onpaste={coller}
       rows="1"
-      placeholder={dictee ? 'Je t’écoute… (touche le micro pour arrêter)' : epreuve ? 'Ta pensée brute, en vrac (même incomplète)…' : tactile ? 'Écris à Merlin…' : 'Écris à Merlin… (glisse ou colle une photo de tes notes)'}
+      placeholder={dictee ? (moteur.enDirect ? 'Je t’écoute…' : 'Parle : le texte arrivera quand tu toucheras « Terminer »…') : epreuve ? 'Ta pensée brute, en vrac (même incomplète)…' : tactile ? 'Écris à Merlin…' : 'Écris à Merlin… (glisse ou colle une photo de tes notes)'}
       enterkeyhint={tactile ? 'enter' : 'send'}
       aria-label="Message"
     ></textarea>
@@ -223,9 +277,7 @@
   <div class="outils">
     <button class="bouton discret petit" onclick={() => fichierInput.click()} title="Joindre une photo, un PDF, du code" aria-label="Joindre un fichier"><Icone nom="trombone" taille={19} /></button>
     <input bind:this={fichierInput} type="file" multiple hidden accept="image/*,.pdf,.py,.c,.h,.cpp,.hpp,.java,.js,.ts,.vhd,.vhdl,.v,.sv,.asm,.s,.txt,.md,.csv,.json,.ipynb,.kicad_sch" onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) televerser(f); (e.target as HTMLInputElement).value = ''; }} />
-    {#if dicteeDispo}
-      <button class="bouton discret petit" class:rec={dictee} onclick={basculerDictee} title={dictee ? 'Arrêter la dictée' : 'Dicter'} aria-label={dictee ? 'Arrêter la dictée' : 'Dicter'} aria-pressed={dictee}><Icone nom="micro" taille={19} /></button>
-    {/if}
+    <button class="bouton discret petit" class:rec={dictee} disabled={etatDictee === 'transcription'} onclick={basculerDictee} title={dictee ? 'Terminer la dictée' : 'Dicter'} aria-label={dictee ? 'Terminer la dictée' : 'Dicter'} aria-pressed={dictee}><Icone nom="micro" taille={19} /></button>
     <button
       class="bouton discret petit"
       disabled={enCours}
@@ -404,6 +456,67 @@
     color: var(--danger);
     animation: pulse 1.2s infinite;
   }
+  .retirer {
+    border: none;
+    background: none;
+    color: var(--encre-3);
+    cursor: pointer;
+    font-size: 1.1rem;
+    padding: 0 0.3rem;
+  }
+  .bandeau-dictee {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.3rem 0.35rem 0.45rem;
+    margin-bottom: 0.3rem;
+    border-bottom: 1px dashed var(--bord-fort);
+    font-size: 0.92rem;
+    animation: apparait 0.15s ease-out;
+  }
+  .bandeau-dictee.transcrit {
+    color: var(--encre-2);
+    font-style: italic;
+  }
+  .onde {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 1.3rem;
+  }
+  .onde i {
+    display: block;
+    width: 3px;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--danger);
+    transition: transform 0.08s linear;
+  }
+  .onde i.anime {
+    animation: onde 0.9s ease-in-out infinite alternate;
+  }
+  .onde i:nth-child(2) { animation-delay: 0.15s; }
+  .onde i:nth-child(3) { animation-delay: 0.3s; }
+  .onde i:nth-child(4) { animation-delay: 0.45s; }
+  .onde i:nth-child(5) { animation-delay: 0.6s; }
+  @keyframes onde {
+    from { scale: 1 0.4; }
+    to { scale: 1 1; }
+  }
+  .ecoute {
+    font-style: italic;
+  }
+  .sablier {
+    width: 0.9rem;
+    height: 0.9rem;
+    border: 2px solid var(--accent);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: tourne 0.8s linear infinite;
+  }
+  @keyframes tourne {
+    to { transform: rotate(360deg); }
+  }
   @keyframes pulse {
     50% {
       opacity: 0.4;
@@ -425,6 +538,10 @@
     .lettre {
       width: 2.5rem;
       height: 2.5rem;
+    }
+    /* La consigne est déjà sous le QCM, dans le fil : on gagne une ligne. */
+    .choisie.attend {
+      display: none;
     }
     .confiance {
       min-width: 0;

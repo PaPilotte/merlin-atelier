@@ -9,6 +9,7 @@ import { db } from './db.ts';
 import { enregistrerSimulation, listerSimulations, lireSimulation } from './simulations.ts';
 import { depot, imagePourModele, listerDepots, marquerLu } from './depot.ts';
 import { carteSavoir, resume, notion } from './grimoire.ts';
+import { signalerAuTour } from './hermes.ts';
 import { COMPOSANTS } from '#lib/shared/composants.ts';
 import type { Cible, Evenement } from '#lib/shared/types.ts';
 
@@ -39,6 +40,10 @@ function lien(chemin: string) {
 export function notifier(titre: string, message: string, niveau: 'info' | 'rappel' | 'alerte' = 'info') {
   db().prepare('INSERT INTO notifications (titre, message, niveau, cree) VALUES (?, ?, ?, ?)').run(titre, message, niveau, new Date().toISOString());
   emettre({ type: 'notification', titre, message, niveau });
+}
+
+function montrer(cible: Cible, conversation?: string) {
+  if (!signalerAuTour({ t: 'afficher', cible })) emettre({ type: 'afficher', conversation, cible });
 }
 
 async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
@@ -75,7 +80,7 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
       if (inconnus.length) notes.push(`ignorés : ${inconnus.join(', ')} ; attendus : ${Object.keys(def.params).join(', ')}`);
     }
     const s = await enregistrerSimulation({ ...b, auteur: 'merlin' });
-    if (b.afficher !== false) emettre({ type: 'afficher', conversation: b.conversation, cible: { genre: 'simulation', slug: s.slug } });
+    if (b.afficher !== false) montrer({ genre: 'simulation', slug: s.slug, titre: s.titre }, b.conversation);
     return { slug: s.slug, url: lien(`/simulations/${s.slug}`), affichee: b.afficher !== false, notes };
   }
   if (m === 'POST' && p === '/afficher') {
@@ -83,19 +88,35 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
     const cible = b.cible as Cible;
     if (!cible?.genre) throw new Error('cible.genre requis');
     if (cible.genre === 'notion' && !notion(cible.slug)) throw new Error(`Notion « ${cible.slug} » introuvable dans ~/grimoire/notions`);
-    if (cible.genre === 'simulation' && !lireSimulation(cible.slug)) throw new Error(`Simulation « ${cible.slug} » introuvable`);
-    emettre({ type: 'afficher', conversation: b.conversation, cible });
+    if (cible.genre === 'simulation') {
+      const sim = lireSimulation(cible.slug);
+      if (!sim) throw new Error(`Simulation « ${cible.slug} » introuvable`);
+      cible.titre = sim.titre;
+    }
+    if (cible.genre === 'depot') cible.titre = depot(cible.id)?.nom;
+    montrer(cible, b.conversation);
     return { ok: true };
   }
   if (m === 'POST' && p === '/qcm') {
     const b = await corps(req);
     if (!b.question || !Array.isArray(b.options) || b.options.length < 2) throw new Error('question et au moins 2 options requises');
-    emettre({ type: 'qcm', conversation: b.conversation, question: b.question, options: b.options.slice(0, 6), jeNeSaisPas: b.je_ne_sais_pas !== false, confiance: b.confiance !== false } as Evenement);
+    const options: string[] = b.options.slice(0, 6).map(String);
+    const jeNeSaisPas = b.je_ne_sais_pas !== false;
+    const qcm = {
+      question: String(b.question),
+      options: [...options, ...(jeNeSaisPas ? ['je ne sais pas'] : [])].map((texte, i) => ({ lettre: String.fromCharCode(65 + i), texte })),
+      confiance: b.confiance !== false
+    };
+    // Dans une séance de l'Atelier : rattaché au message (il survit au rechargement).
+    // Sinon (Merlin ailleurs) : diffusé tel quel aux pages ouvertes.
+    if (!signalerAuTour({ t: 'qcm', qcm }))
+      emettre({ type: 'qcm', conversation: b.conversation, question: qcm.question, options, jeNeSaisPas, confiance: qcm.confiance } as Evenement);
     return { ok: true };
   }
   if (m === 'POST' && p === '/progression') {
     const b = await corps(req);
-    emettre({ type: 'progression', conversation: b.conversation, etape: Number(b.etape), total: Number(b.total), nom: String(b.nom ?? '') });
+    const pr = { etape: Number(b.etape), total: Number(b.total), nom: String(b.nom ?? '') };
+    if (!signalerAuTour({ t: 'progression', ...pr })) emettre({ type: 'progression', conversation: b.conversation, ...pr });
     return { ok: true };
   }
   if (m === 'POST' && p === '/notification') {
