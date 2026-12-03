@@ -16,8 +16,17 @@
     dicteeServeur = false,
     onenvoyer,
     onstop,
-    onconversation
+    onconversation,
+    onorienter,
+    oncommandes,
+    onvalidercommande
   }: {
+    /** glisser une consigne à Merlin pendant qu'il travaille (/steer) */
+    onorienter?: (texte: string) => Promise<boolean>;
+    /** ouvre (filtre) ou ferme (null) le menu des commandes */
+    oncommandes?: (filtre: string | null, bouton?: boolean) => void;
+    /** Entrée sur « /commande » : exécute la première commande trouvée */
+    onvalidercommande?: (saisie: string) => void;
     /** lance la conversation vocale (absent : bouton caché) */
     onconversation?: () => void;
     /** la transcription de la dictée est configurée sur le serveur */
@@ -61,6 +70,15 @@
   export function brouillon() {
     return !!texte.trim() || pieces.length > 0;
   }
+  export function vider() {
+    texte = '';
+    queueMicrotask(ajuster);
+  }
+  async function glisser() {
+    const t = texte.trim();
+    if (!t || !onorienter) return;
+    if (await onorienter(t)) vider();
+  }
   export function focus() {
     zone?.focus();
   }
@@ -98,9 +116,15 @@
   }
 
   function clavier(e: KeyboardEvent) {
+    if (e.key === 'Escape' && texte.startsWith('/')) return oncommandes?.(null);
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && /^\/[^\s]*( .*)?$/.test(texte) && onvalidercommande) {
+      e.preventDefault();
+      return onvalidercommande(texte);
+    }
     if (e.key === 'Enter' && !e.shiftKey && !tactile && !e.isComposing) {
       e.preventDefault();
-      envoyer();
+      if (enCours && texte.trim() && onorienter) glisser();
+      else envoyer();
     }
   }
 
@@ -196,7 +220,7 @@
   ondragleave={() => (survolDepot = false)}
   ondrop={(e) => { e.preventDefault(); survolDepot = false; if (e.dataTransfer?.files) televerser(e.dataTransfer.files); }}
 >
-  {#if epreuve}
+  {#if epreuve && !texte.startsWith('/')}
     <div class="pensee">
       {#if qcm}
         <span class="choisie" class:attend={!lettre}>
@@ -267,17 +291,22 @@
         // (Certains claviers de téléphone émettent un « input » sans rien changer : on compare la valeur.)
         if (dictee && moteur.enDirect && texte !== dernierDicte) moteur.annuler();
         ajuster();
+        // « / » en début de champ : le menu des commandes, filtré par ce qui suit
+        if (oncommandes) oncommandes(/^\/\S*$/.test(texte) ? texte.slice(1) : null);
       }}
       onkeydown={clavier}
       onpaste={coller}
       rows="1"
-      placeholder={dictee ? (moteur.enDirect ? 'Je t’écoute…' : 'Parle : le texte arrivera quand tu toucheras « Terminer »…') : epreuve ? 'Ta pensée brute, en vrac (même incomplète)…' : tactile ? 'Écris à Merlin…' : 'Écris à Merlin… (glisse ou colle une photo de tes notes)'}
+      placeholder={dictee ? (moteur.enDirect ? 'Je t’écoute…' : 'Parle : le texte arrivera quand tu toucheras « Terminer »…') : enCours && onorienter ? 'Glisse une consigne à Merlin pendant qu’il travaille…' : epreuve ? 'Ta pensée brute, en vrac (même incomplète)…' : tactile ? 'Écris à Merlin…' : 'Écris à Merlin… (glisse ou colle une photo de tes notes)'}
       enterkeyhint={tactile ? 'enter' : 'send'}
       aria-label="Message"
     ></textarea>
   </div>
 
   <div class="outils">
+    {#if oncommandes}
+      <button class="bouton discret petit commandes" onclick={() => oncommandes('', true)} title="Commandes (/) : modèle, contexte, séance…" aria-label="Commandes"><span aria-hidden="true">/</span></button>
+    {/if}
     <button class="bouton discret petit" onclick={() => fichierInput.click()} title="Joindre une photo, un PDF, du code" aria-label="Joindre un fichier"><Icone nom="trombone" taille={19} /></button>
     <input bind:this={fichierInput} type="file" multiple hidden accept="image/*,.pdf,.py,.c,.h,.cpp,.hpp,.java,.js,.ts,.vhd,.vhdl,.v,.sv,.asm,.s,.txt,.md,.csv,.json,.ipynb,.kicad_sch" onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) televerser(f); (e.target as HTMLInputElement).value = ''; }} />
     <button class="bouton discret petit" class:rec={dictee} disabled={etatDictee === 'transcription'} onclick={basculerDictee} title={dictee ? 'Terminer la dictée' : 'Dicter'} aria-label={dictee ? 'Terminer la dictée' : 'Dicter'} aria-pressed={dictee}><Icone nom="micro" taille={19} /></button>
@@ -295,6 +324,9 @@
     </button>
     <span class="espace"></span>
     {#if enCours}
+      {#if onorienter && texte.trim()}
+        <button class="bouton petit principal" onclick={glisser} title="Glisser cette consigne à Merlin sans l’interrompre (/steer)"><Icone nom="envoyer" taille={15} /> <span class="lib">Glisser</span></button>
+      {/if}
       <button class="bouton petit arreter" onclick={onstop}><Icone nom="stop" taille={15} /> <span class="lib">Arrêter</span></button>
     {:else}
       <button class="bouton principal petit envoyer" disabled={!pret} onclick={envoyer} aria-label="Envoyer" title={tactile ? 'Envoyer' : 'Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne'}><Icone nom="envoyer" taille={16} /> <span class="lib">Envoyer</span></button>
@@ -303,6 +335,14 @@
 </div>
 
 <style>
+  .commandes span {
+    font-family: var(--police-mono);
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1;
+    width: 1.2rem;
+    color: var(--accent-encre);
+  }
   .composeur {
     border: 1px solid var(--bord-fort);
     border-radius: 16px;

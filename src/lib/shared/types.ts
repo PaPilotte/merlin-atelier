@@ -120,11 +120,36 @@ export interface QcmChat {
   confiance: boolean;
 }
 
+/**
+ * Une étape du travail de Merlin pendant un tour : ce qu'il pense, les outils qu'il lance,
+ * ce qu'il demande (approbation d'une commande, question) et les problèmes. Gardé avec le message.
+ */
+export type Etape =
+  | { genre: 'pensee'; texte: string }
+  | { genre: 'commentaire'; texte: string }
+  | { genre: 'outil'; id: string; brut: string; nom: string; resume: string; etat: 'encours' | 'ok' | 'echec'; detail?: string }
+  | {
+      genre: 'approbation';
+      id: string;
+      commande: string;
+      description: string;
+      choix: string[];
+      etat: 'attente' | 'envoi' | 'accordee' | 'refusee' | 'expiree';
+      reponse?: string;
+    }
+  | { genre: 'question'; id: string; question: string; options: string[]; etat: 'attente' | 'envoi' | 'repondue' | 'expiree'; reponse?: string }
+  | { genre: 'alerte'; texte: string };
+
 /** Ce que Merlin a montré pendant un tour (outils mcp_atelier_*), gardé avec son message */
 export interface ExtrasMessage {
   qcm?: QcmChat;
   cibles?: Cible[];
   progression?: { etape: number; total: number; nom: string };
+  /** le déroulé du tour (raisonnement, outils, demandes, problèmes) */
+  deroule?: Etape[];
+  /** modèle qui a répondu, et consommation du tour */
+  modele?: string;
+  usage?: { entree?: number; sortie?: number; cache?: number; cout?: number };
 }
 
 export interface MessageChat {
@@ -145,4 +170,9 @@ export interface Conversation {
   cree: string;
   maj: string;
   epinglee: number;
+  /** session Hermes de la séance, et réglages choisis par les commandes (/model, /reasoning) */
+  session_hermes?: string | null;
+  modele?: string | null;
+  fournisseur?: string | null;
+  raisonnement?: string | null;
 }

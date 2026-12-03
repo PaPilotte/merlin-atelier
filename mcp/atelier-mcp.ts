@@ -35,7 +35,7 @@ const sur =
     }
   };
 
-const serveur = new McpServer({ name: 'atelier', version: '0.8.0' });
+const serveur = new McpServer({ name: 'atelier', version: '0.9.0' });
 
 serveur.registerTool(
   'composants',

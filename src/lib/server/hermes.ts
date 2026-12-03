@@ -5,7 +5,7 @@
 import { config } from './config.ts';
 import { db } from './db.ts';
 import { depot, imagePourModele, marquerLu } from './depot.ts';
-import type { Cible, ExtrasMessage, MessageChat, QcmChat } from '#lib/shared/types.ts';
+import type { Cible, Etape, ExtrasMessage, MessageChat, QcmChat } from '#lib/shared/types.ts';
 
 export type Trame =
   | { t: 'debut'; message: number }
@@ -17,8 +17,19 @@ export type Trame =
   | { t: 'qcm'; qcm: QcmChat }
   | { t: 'afficher'; cible: Cible }
   | { t: 'progression'; etape: number; total: number; nom: string }
+  | { t: 'etape'; i: number; etape: Etape }
   | { t: 'fin'; statut: MessageChat['statut']; message: number }
   | { t: 'erreur'; message: string };
+
+/** Une demande de Merlin qui attend une réponse de Pat (approbation d'une commande, question) */
+interface Controle {
+  kind: 'approval' | 'clarify';
+  requestId?: string;
+  /** mode « authority » d'Hermes : la réponse doit citer la génération d'exécution */
+  generation?: number;
+  /** vue dans `pending_controls` (mode authority) ou dans le statut du run (mode classique) */
+  source: 'flux' | 'controles' | 'statut';
+}
 
 interface Tour {
   conversation: string;
@@ -29,6 +40,12 @@ interface Tour {
   debut: number;
   extras: ExtrasMessage;
   pousser?: (t: Trame) => void;
+  /** run Hermes en cours (flux de session) : sert aux approbations, questions, orientation, arrêt */
+  run?: string;
+  controles: Map<string, Controle>;
+  /** dernier signe de vie d'Hermes (pour signaler un tour bloqué) */
+  signal: number;
+  alerteBlocage?: boolean;
 }
 
 const g = globalThis as unknown as { __tours?: Map<string, Tour> };
@@ -72,7 +89,11 @@ export function signalerAuTour(t: Extract<Trame, { t: 'qcm' | 'afficher' | 'prog
 }
 
 export function arreter(conversation: string) {
-  tours.get(conversation)?.controle.abort();
+  const t = tours.get(conversation);
+  if (!t) return;
+  // arrêt propre chez Hermes (le tour s'interrompt aussi quand le flux se coupe)
+  if (t.run && !t.fini) void hermes(`/v1/runs/${encodeURIComponent(t.run)}/stop`, { method: 'POST', json: {} }, 5_000).catch(() => {});
+  t.controle.abort();
 }
 
 // Envoyé à chaque tour : à garder court (le détail est dans le skill merlin-atelier, chargé au besoin).
@@ -227,7 +248,17 @@ export async function envoyer(conversation: string, texte: string, piecesIds: st
     marquerLu(p.id);
   }
 
-  const tour: Tour = { conversation, trames: [], abonnes: new Set(), controle: new AbortController(), fini: false, debut: Date.now(), extras: {} };
+  const tour: Tour = {
+    conversation,
+    trames: [],
+    abonnes: new Set(),
+    controle: new AbortController(),
+    fini: false,
+    debut: Date.now(),
+    extras: {},
+    controles: new Map(),
+    signal: Date.now()
+  };
   tours.set(conversation, tour);
   const pousser = (t: Trame) => {
     tour.trames.push(t);
@@ -239,7 +270,386 @@ export async function envoyer(conversation: string, texte: string, piecesIds: st
   return idUser;
 }
 
+// ─── Appels à la passerelle Hermes ─────────────────────────────────────────
+export async function hermes(chemin: string, init: RequestInit & { json?: unknown } = {}, delai = 15_000): Promise<Response> {
+  const { json, ...r } = init;
+  return fetch(config.hermesUrl + chemin, {
+    ...r,
+    headers: {
+      ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(config.hermesKey ? { Authorization: `Bearer ${config.hermesKey}` } : {}),
+      ...((r.headers as Record<string, string>) ?? {})
+    },
+    body: json !== undefined ? JSON.stringify(json) : r.body,
+    signal: r.signal ?? AbortSignal.timeout(delai)
+  });
+}
+
+export async function hermesJson<T = any>(chemin: string, init: RequestInit & { json?: unknown } = {}, delai?: number): Promise<T> {
+  const rep = await hermes(chemin, init, delai);
+  const brut = await rep.text();
+  let v: any = brut;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    /* corps non JSON */
+  }
+  if (!rep.ok) {
+    const m = v?.error?.message ?? v?.message ?? v?.error ?? (typeof v === 'string' && v ? v.slice(0, 200) : `HTTP ${rep.status}`);
+    throw Object.assign(new Error(String(m)), { status: rep.status, corps: v });
+  }
+  return v as T;
+}
+
+/**
+ * La session Hermes d'une séance. Une séance déjà commencée garde la sienne (son historique
+ * continue) ; sinon on en crée une. null : la passerelle n'a pas l'API de sessions.
+ */
+async function sessionDe(conversation: string, recreer = false): Promise<string | null> {
+  const d = db();
+  const c = d.prepare('SELECT session_hermes FROM conversations WHERE id = ?').get(conversation) as { session_hermes: string | null } | undefined;
+  if (c?.session_hermes && !recreer) return c.session_hermes;
+  let id = recreer
+    ? null
+    : ((d.prepare("SELECT ref FROM hermes_refs WHERE conversation = ? AND genre = 'session' LIMIT 1").get(conversation) as { ref: string } | undefined)?.ref ?? null);
+  if (!id) {
+    for (const essai of [`atelier-${conversation}`, `atelier-${conversation}-${Date.now().toString(36)}`]) {
+      const rep = await hermes('/api/sessions', { method: 'POST', json: { id: essai } });
+      if (rep.status === 404 || rep.status === 405) return null;
+      if (rep.ok) {
+        id = essai;
+        break;
+      }
+      const corps = await rep.text().catch(() => '');
+      if (rep.status === 409 && !/deleted|retired/i.test(corps)) {
+        id = essai; // existe déjà : on la reprend
+        break;
+      }
+      if (rep.status !== 409) throw new Error(`Hermes refuse de créer la session (${rep.status}) : ${corps.slice(0, 200)}`);
+    }
+    if (!id) throw new Error('Hermes refuse de créer la session.');
+  }
+  d.prepare('UPDATE conversations SET session_hermes = ? WHERE id = ?').run(id, conversation);
+  noter(conversation, 'session', id);
+  return id;
+}
+
+/** Ajoute (ou remplace, si `i` est donné) une étape du déroulé et la pousse au navigateur. */
+function etape(tour: Tour, e: Etape, i?: number): number {
+  const l = (tour.extras.deroule ??= []);
+  if (i === undefined) i = l.push(e) - 1;
+  else l[i] = e;
+  tour.pousser?.({ t: 'etape', i, etape: e });
+  return i;
+}
+const indexEtape = (tour: Tour, id: string) => (tour.extras.deroule ?? []).findIndex((e) => 'id' in e && e.id === id);
+const court = (v: unknown, n = 400) => {
+  const s = typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v);
+  return s.length > n ? s.slice(0, n) + '…' : s;
+};
+
+/** Une demande d'approbation (commande sensible) vue dans le flux, le statut du run ou ses contrôles en attente. */
+function demandeApprobation(tour: Tour, p: Record<string, any>, ctl: Controle) {
+  const id = String(ctl.requestId ?? p.request_id ?? p.prompt_id ?? `${tour.run}:${p.command ?? p.description ?? 'approbation'}`);
+  if (tour.controles.has(id)) return;
+  tour.controles.set(id, { ...ctl, requestId: ctl.requestId ?? p.request_id ?? p.prompt_id });
+  const choix = Array.isArray(p.choices) && p.choices.length ? p.choices.map(String) : ['once', 'session', 'deny'];
+  etape(tour, {
+    genre: 'approbation',
+    id,
+    commande: court(p.command ?? p.cmd ?? p.tool_args ?? '', 2000),
+    description: court(p.description ?? p.reason ?? p.title ?? '', 800),
+    choix,
+    etat: 'attente'
+  });
+}
+
+function demandeQuestion(tour: Tour, p: Record<string, any>, ctl: Controle) {
+  const id = String(ctl.requestId ?? p.request_id ?? p.prompt_id ?? p.clarify_id ?? `${tour.run}:q${tour.controles.size}`);
+  if (tour.controles.has(id)) return;
+  tour.controles.set(id, { ...ctl, requestId: ctl.requestId ?? p.request_id ?? p.prompt_id ?? p.clarify_id });
+  const opts = p.choices ?? p.options ?? [];
+  etape(tour, {
+    genre: 'question',
+    id,
+    question: court(p.question ?? p.prompt ?? p.text ?? p.message ?? '', 2000),
+    options: Array.isArray(opts) ? opts.map((o: any) => String(typeof o === 'object' ? (o.label ?? o.text ?? o.value ?? JSON.stringify(o)) : o)) : [],
+    etat: 'attente'
+  });
+}
+
+/**
+ * Pendant un tour, on interroge l'état du run : une approbation ou une question en attente
+ * s'affiche même si l'événement du flux n'est pas arrivé, et un tour figé est signalé.
+ */
+function surveiller(tour: Tour) {
+  const tic = async () => {
+    if (tour.fini || !tour.run) return;
+    try {
+      const st = await hermesJson<Record<string, any>>(`/v1/runs/${encodeURIComponent(tour.run)}`, {}, 8_000);
+      if (tour.fini) return;
+      // mode « authority » : les demandes ouvertes, avec la génération d'exécution à citer
+      if (Array.isArray(st.pending_controls)) {
+        const ouverts = new Set<string>();
+        for (const pc of st.pending_controls) {
+          const corps = { ...(pc.payload ?? pc.data ?? pc.request ?? {}), ...pc };
+          const ctl: Controle = { kind: pc.kind === 'clarify' ? 'clarify' : 'approval', requestId: String(pc.prompt_id), generation: st.execution_generation, source: 'controles' };
+          ouverts.add(String(pc.prompt_id));
+          if (pc.kind === 'approval') demandeApprobation(tour, corps, ctl);
+          else if (pc.kind === 'clarify') demandeQuestion(tour, corps, ctl);
+          const c = tour.controles.get(String(pc.prompt_id));
+          if (c) c.generation = st.execution_generation;
+        }
+        expirer(tour, (id, c) => c.source === 'controles' && !ouverts.has(id));
+      }
+      // mode classique : l'approbation en attente est dans le statut du run
+      if (st.status === 'waiting_for_approval' && st.approval) demandeApprobation(tour, st.approval, { kind: 'approval', requestId: st.approval.request_id, source: 'statut' });
+      else expirer(tour, (_id, c) => c.source === 'statut');
+      const attente = (tour.extras.deroule ?? []).some((e) => 'etat' in e && e.etat === 'attente');
+      if (!attente && !tour.alerteBlocage && Date.now() - tour.signal > 90_000) {
+        tour.alerteBlocage = true;
+        etape(tour, { genre: 'alerte', texte: `Merlin ne donne plus signe de vie depuis ${Math.round((Date.now() - tour.signal) / 60_000)} min (état chez Hermes : ${st.status ?? 'inconnu'}). Tu peux l’arrêter et réessayer.` });
+      }
+    } catch {
+      /* statut indisponible (ancienne passerelle) : le flux suffit */
+    }
+    if (!tour.fini) setTimeout(tic, 1_500);
+  };
+  setTimeout(tic, 1_500);
+}
+
+/** Une demande encore « en attente » mais disparue chez Hermes : résolue ailleurs ou expirée. */
+function expirer(tour: Tour, critere: (id: string, c: Controle) => boolean) {
+  for (const [id, c] of tour.controles) {
+    if (!critere(id, c)) continue;
+    const i = indexEtape(tour, id);
+    const e = tour.extras.deroule?.[i];
+    if (e && 'etat' in e && e.etat === 'attente') etape(tour, { ...e, etat: 'expiree' } as Etape, i);
+  }
+}
+
+/** Pat répond à une demande de Merlin : approbation (once/session/always/deny) ou question. */
+export async function repondre(conversation: string, id: string, reponse: string) {
+  const tour = tourEnCours(conversation);
+  const ctl = tour?.controles.get(id);
+  if (!tour?.run || !ctl) throw Object.assign(new Error('Cette demande n’est plus en attente.'), { status: 409 });
+  const i = indexEtape(tour, id);
+  const e = tour.extras.deroule![i] as Extract<Etape, { genre: 'approbation' | 'question' }>;
+  etape(tour, { ...e, etat: 'envoi' } as Etape, i);
+  const champ = ctl.kind === 'approval' ? 'choice' : 'answer';
+  try {
+    let corps: Record<string, unknown>;
+    if (ctl.source === 'controles') {
+      // génération à jour juste avant de répondre (elle change si le tour a été relancé)
+      const st = await hermesJson<Record<string, any>>(`/v1/runs/${encodeURIComponent(tour.run)}`).catch(() => null);
+      corps = { request_id: ctl.requestId, execution_generation: st?.execution_generation ?? ctl.generation, [champ]: reponse };
+    } else corps = { [champ]: reponse, ...(ctl.requestId ? { request_id: ctl.requestId } : {}) };
+    await hermesJson(`/v1/runs/${encodeURIComponent(tour.run)}/${ctl.kind === 'approval' ? 'approval' : 'clarify'}`, { method: 'POST', json: corps });
+  } catch (err) {
+    etape(tour, { ...e, etat: 'attente' } as Etape, i);
+    throw Object.assign(new Error(`Hermes n’a pas pris la réponse : ${(err as Error).message}`), { status: 502 });
+  }
+  tour.signal = Date.now();
+  etape(tour, { ...e, reponse, etat: ctl.kind === 'clarify' ? 'repondue' : reponse === 'deny' ? 'refusee' : 'accordee' } as Etape, i);
+}
+
+/** Glisser une consigne à Merlin pendant qu'il travaille (comme /steer). */
+export async function orienter(conversation: string, texte: string) {
+  const tour = tourEnCours(conversation);
+  if (!tour?.run) throw Object.assign(new Error('Merlin ne travaille pas en ce moment.'), { status: 409 });
+  await hermesJson(`/v1/runs/${encodeURIComponent(tour.run)}/steer`, { method: 'POST', json: { input: texte } }).catch((err) => {
+    throw Object.assign(new Error(`Hermes n’a pas pris la consigne : ${(err as Error).message}`), { status: 502 });
+  });
+  etape(tour, { genre: 'commentaire', texte: `↪ Tu as glissé : « ${texte} »` });
+}
+
 async function executer(tour: Tour, contenu: Record<string, unknown>[], pousser: (t: Trame) => void) {
+  let sid: string | null = null;
+  try {
+    sid = await sessionDe(tour.conversation);
+  } catch (err) {
+    pousser({ t: 'erreur', message: (err as Error).message });
+    return terminer(tour, `⚠️ ${(err as Error).message}`, [], 'erreur');
+  }
+  if (!sid) return executerReponses(tour, contenu, pousser);
+  return executerSession(tour, contenu, pousser, sid);
+}
+
+// Chemin principal : le flux de session d'Hermes. Il porte tout le travail de l'agent
+// (raisonnement, outils, commentaires) et les demandes d'approbation, auxquelles on répond
+// par /v1/runs/{run}/approval.
+async function executerSession(tour: Tour, contenu: Record<string, unknown>[], pousser: (t: Trame) => void, sid: string, deuxiemeEssai = false) {
+  let texte = '';
+  const outils: { nom: string; resume: string }[] = [];
+  let statut: MessageChat['statut'] = 'ok';
+  const reglages = db().prepare('SELECT modele, fournisseur, raisonnement FROM conversations WHERE id = ?').get(tour.conversation) as {
+    modele: string | null;
+    fournisseur: string | null;
+    raisonnement: string | null;
+  };
+  const corps: Record<string, unknown> = { message: contenu, instructions: INSTRUCTIONS };
+  if (reglages?.modele) {
+    corps.model = reglages.modele;
+    if (reglages.fournisseur) corps.provider = reglages.fournisseur;
+  }
+  if (reglages?.raisonnement) corps.model_options = { reasoning: reglages.raisonnement === 'none' ? { enabled: false } : { enabled: true, effort: reglages.raisonnement } };
+
+  try {
+    const rep = await hermes(`/api/sessions/${encodeURIComponent(sid)}/chat/stream`, {
+      method: 'POST',
+      json: corps,
+      headers: { Accept: 'text/event-stream' },
+      signal: tour.controle.signal
+    });
+    if (rep.status === 404) {
+      const corpsErr = await rep.text().catch(() => '');
+      // route absente (ancienne passerelle) : ancien chemin ; session disparue chez Hermes : on en recrée une
+      if (!/session/i.test(corpsErr)) return executerReponses(tour, contenu, pousser);
+      if (!deuxiemeEssai) {
+        const neuve = await sessionDe(tour.conversation, true);
+        if (neuve) return executerSession(tour, contenu, pousser, neuve, true);
+      }
+      throw new Error(`Hermes ne trouve pas la session : ${corpsErr.slice(0, 200)}`);
+    }
+    if (!rep.ok || !rep.body) {
+      const c = await rep.text().catch(() => '');
+      throw new Error(`Hermes a répondu ${rep.status} ${rep.statusText}${c ? ' : ' + c.slice(0, 300) : ''}`);
+    }
+    const majSession = (id: unknown) => {
+      if (typeof id === 'string' && id && id !== sid) {
+        // compression du contexte : Hermes continue dans une nouvelle session
+        db().prepare('UPDATE conversations SET session_hermes = ? WHERE id = ?').run(id, tour.conversation);
+        noter(tour.conversation, 'session', id);
+      }
+    };
+    majSession(rep.headers.get('x-hermes-session-id'));
+
+    const lecteur = rep.body.pipeThrough(new TextDecoderStream()).getReader();
+    let tampon = '';
+    for (;;) {
+      const { value, done } = await lecteur.read();
+      if (done) break;
+      tampon += value;
+      let fin: number;
+      while ((fin = tampon.indexOf('\n\n')) >= 0) {
+        const bloc = tampon.slice(0, fin);
+        tampon = tampon.slice(fin + 2);
+        let nom = 'message';
+        const donnees: string[] = [];
+        for (const l of bloc.split('\n')) {
+          if (l.startsWith('event:')) nom = l.slice(6).trim();
+          else if (l.startsWith('data:')) donnees.push(l.slice(5).trimStart());
+        }
+        if (!donnees.length) continue; // battement de cœur
+        let p: Record<string, any>;
+        try {
+          p = JSON.parse(donnees.join('\n'));
+        } catch {
+          continue;
+        }
+        tour.signal = Date.now();
+        switch (nom) {
+          case 'run.started':
+            tour.run = p.run_id;
+            tour.extras.modele = p.runtime?.model ?? p.runtime?.requested?.model ?? tour.extras.modele;
+            surveiller(tour);
+            break;
+          case 'assistant.delta':
+            texte += p.delta ?? '';
+            pousser({ t: 'delta', texte: p.delta ?? '' });
+            break;
+          case 'assistant.commentary':
+            if (!p.already_streamed && p.text?.trim()) etape(tour, { genre: 'commentaire', texte: court(p.text, 2000) });
+            break;
+          case 'tool.progress': {
+            if (p.tool_name !== '_thinking' || !p.delta) break;
+            const l = (tour.extras.deroule ??= []);
+            const der = l[l.length - 1];
+            if (der?.genre === 'pensee') etape(tour, { genre: 'pensee', texte: (der.texte + p.delta).slice(-4000) }, l.length - 1);
+            else etape(tour, { genre: 'pensee', texte: String(p.delta) });
+            break;
+          }
+          case 'tool.started': {
+            const brut = String(p.tool_name ?? '');
+            const o = { nom: libelleOutil(brut), resume: resumeArguments(brut, typeof p.args === 'string' ? p.args : JSON.stringify(p.args ?? {})) || court(p.preview, 140) };
+            outils.push(o);
+            etape(tour, { genre: 'outil', id: `o${p.seq ?? outils.length}`, brut, ...o, etat: 'encours' });
+            break;
+          }
+          case 'tool.completed':
+          case 'tool.failed': {
+            const l = tour.extras.deroule ?? [];
+            const i = l.findLastIndex((e) => e.genre === 'outil' && e.brut === p.tool_name && e.etat === 'encours');
+            if (i >= 0) etape(tour, { ...(l[i] as Extract<Etape, { genre: 'outil' }>), etat: nom === 'tool.failed' ? 'echec' : 'ok', detail: p.preview ? court(p.preview) : undefined }, i);
+            break;
+          }
+          case 'approval.request':
+            tour.run ??= p.run_id;
+            demandeApprobation(tour, p, { kind: 'approval', requestId: p.request_id, source: 'flux' });
+            break;
+          case 'clarify.request':
+          case 'clarify':
+            tour.run ??= p.run_id;
+            demandeQuestion(tour, p, { kind: 'clarify', requestId: p.request_id ?? p.clarify_id, source: 'flux' });
+            break;
+          case 'assistant.completed':
+            majSession(p.session_id);
+            if (!texte && p.content) {
+              texte = String(p.content);
+              pousser({ t: 'delta', texte });
+            }
+            break;
+          case 'run.completed':
+          case 'run.failed':
+          case 'run.cancelled':
+            majSession(p.session_id);
+            if (p.usage) tour.extras.usage = { entree: p.usage.input_tokens, sortie: p.usage.output_tokens, cache: p.usage.cache_read_tokens, cout: p.usage.estimated_cost_usd ?? p.usage.cost_usd };
+            tour.extras.modele = p.runtime?.model ?? tour.extras.modele;
+            if (nom === 'run.cancelled' || p.interrupted) statut = 'interrompu';
+            else if (nom === 'run.failed') statut = p.partial ? 'incomplet' : 'erreur';
+            if (p.error) etape(tour, { genre: 'alerte', texte: court(p.error, 600) });
+            break;
+          case 'error':
+            statut = 'erreur';
+            etape(tour, { genre: 'alerte', texte: court(p.message ?? 'Erreur chez Hermes', 600) });
+            texte ||= `⚠️ ${p.message ?? 'Le tour a échoué côté Hermes.'}`;
+            break;
+        }
+      }
+    }
+  } catch (err) {
+    if (tour.controle.signal.aborted) statut = 'interrompu';
+    else {
+      statut = 'erreur';
+      const m = (err as Error).message;
+      const conseil = /ECONNREFUSED|fetch failed/.test(m + String((err as any).cause ?? ''))
+        ? ` La passerelle Hermes ne répond pas sur ${config.hermesUrl}. Est-ce que « merlin gateway » tourne, avec API_SERVER_ENABLED=true ?`
+        : '';
+      pousser({ t: 'erreur', message: m + conseil });
+      texte ||= `⚠️ ${m}${conseil}`;
+    }
+  }
+  expirer(tour, () => true);
+  terminer(tour, texte, outils, statut);
+}
+
+function terminer(tour: Tour, texte: string, outils: { nom: string; resume: string }[], statut: MessageChat['statut']) {
+  const id = Number(
+    db()
+      .prepare('INSERT INTO messages (conversation, role, contenu, outils, cree, statut, extras) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(tour.conversation, 'assistant', texte, JSON.stringify(outils), new Date().toISOString(), statut, JSON.stringify(tour.extras)).lastInsertRowid
+  );
+  db().prepare('UPDATE conversations SET maj = ? WHERE id = ?').run(new Date().toISOString(), tour.conversation);
+  tour.fini = true;
+  tour.pousser?.({ t: 'fin', statut, message: id });
+  tour.abonnes.clear();
+  // on garde les trames quelques minutes pour un navigateur qui se reconnecte
+  setTimeout(() => tours.get(tour.conversation) === tour && tours.delete(tour.conversation), 5 * 60_000);
+}
+
+// Ancien chemin (/v1/responses) : sans approbations ni questions. Gardé pour une passerelle
+// qui n’aurait pas encore l’API de sessions.
+async function executerReponses(tour: Tour, contenu: Record<string, unknown>[], pousser: (t: Trame) => void) {
   let texte = '';
   const outils: { nom: string; resume: string }[] = [];
   let statut: MessageChat['statut'] = 'ok';
@@ -368,17 +778,7 @@ async function executer(tour: Tour, contenu: Record<string, unknown>[], pousser:
     }
   }
 
-  const id = Number(
-    db()
-      .prepare('INSERT INTO messages (conversation, role, contenu, outils, cree, statut, extras) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(tour.conversation, 'assistant', texte, JSON.stringify(outils), new Date().toISOString(), statut, JSON.stringify(tour.extras)).lastInsertRowid
-  );
-  db().prepare('UPDATE conversations SET maj = ? WHERE id = ?').run(new Date().toISOString(), tour.conversation);
-  tour.fini = true;
-  pousser({ t: 'fin', statut, message: id });
-  tour.abonnes.clear();
-  // on garde les trames quelques minutes pour un navigateur qui se reconnecte
-  setTimeout(() => tours.get(tour.conversation) === tour && tours.delete(tour.conversation), 5 * 60_000);
+  terminer(tour, texte, outils, statut);
 }
 
 export async function etatHermes(): Promise<{ ok: boolean; detail: string }> {

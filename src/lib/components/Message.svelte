@@ -2,7 +2,7 @@
   import Markdown from './Markdown.svelte';
   import Icone from './Icone.svelte';
   import { lirePensee } from '#lib/markdown.ts';
-  import type { Cible, MessageChat } from '#lib/shared/types.ts';
+  import type { Cible, Etape, MessageChat } from '#lib/shared/types.ts';
 
   let {
     m,
@@ -12,8 +12,11 @@
     outilsDirect = [],
     commentaires = [],
     reflechit = false,
-    onouvrir
+    onouvrir,
+    onrepondre
   }: {
+    /** Pat répond à une demande de Merlin (approbation d'une commande, question) */
+    onrepondre?: (id: string, reponse: string) => void;
     m: Pick<MessageChat, 'role' | 'contenu' | 'outils' | 'pieces' | 'statut' | 'cree' | 'extras'>;
     /** ouvre dans le panneau ce que Merlin a montré pendant ce tour */
     onouvrir?: (c: Cible) => void;
@@ -41,11 +44,30 @@
             : c.slug;
   const genreCible = { simulation: 'Simulation', notion: 'Notion', depot: 'Pièce', seance: 'Séance', markdown: 'Note' } as const;
   const iconeCible = { simulation: 'simulation', notion: 'grimoire', depot: 'fichier', seance: 'histoire', markdown: 'liste' } as const;
+  // ─── Le déroulé du tour : ce que Merlin pense, lance, demande, et ce qui coince ───
+  const deroule = $derived<Etape[]>(m.extras?.deroule ?? []);
+  const demandes = $derived(
+    deroule.filter((e): e is Extract<Etape, { genre: 'approbation' | 'question' }> => (e.genre === 'approbation' || e.genre === 'question') && (e.etat === 'attente' || e.etat === 'envoi'))
+  );
+  const alertes = $derived(deroule.filter((e): e is Extract<Etape, { genre: 'alerte' }> => e.genre === 'alerte'));
+  const etapes = $derived(deroule.filter((e) => e.genre !== 'alerte' && !demandes.includes(e as never)));
+  const nOutils = $derived(deroule.filter((e) => e.genre === 'outil').length);
+  const nEchecs = $derived(deroule.filter((e) => e.genre === 'outil' && e.etat === 'echec').length);
+  const nDemandes = $derived(deroule.filter((e) => e.genre === 'approbation' || e.genre === 'question').length);
+  let voirDeroule = $state(false);
+  let toutVoir = $state(false);
+  // en direct, le déroulé se lit au fil de l'eau ; une fois fini, il se replie en une ligne
+  const deplie = $derived(enDirect || voirDeroule);
+  const visibles = $derived(toutVoir || !enDirect ? etapes : etapes.slice(-6));
+  const queue = (t: string, n: number) => (t.length > n ? '…' + t.slice(-n) : t);
+  const CHOIX: Record<string, string> = { once: 'Une fois', session: 'Pour cette séance', always: 'Toujours', deny: 'Refuser' };
+  let libres = $state<Record<string, string>>({});
+  const nombre = (n?: number) => (n == null ? '' : n >= 1000 ? `${(n / 1000).toFixed(1).replace('.0', '').replace('.', ',')} k` : String(n));
   const heure = $derived(m.cree ? new Date(m.cree).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) : '');
 </script>
 
-<div class="message {m.role}">
-  {#if m.role === 'assistant'}<div class="avatar" aria-hidden="true"><img src="/favicon.svg" alt="" /></div>{/if}
+<div class="message {m.role}" class:vivant={enDirect}>
+  {#if m.role === 'assistant'}<div class="avatar" aria-hidden="true"><img src="/icones/merlin-avatar.png" alt="" width="36" height="36" /></div>{/if}
   <div class="bulle">
     {#if m.pieces.length}
       <div class="pieces">
@@ -57,7 +79,43 @@
       </div>
     {/if}
 
-    {#if outils.length || (enDirect && (reflechit || commentaires.length))}
+    {#if deroule.length}
+      <div class="deroule" class:deplie>
+        {#if !enDirect}
+          <button class="resume-outils" onclick={() => (voirDeroule = !voirDeroule)} aria-expanded={voirDeroule}>
+            <span class="fil-ic" aria-hidden="true">✦</span>
+            {nOutils ? `${nOutils} outil${nOutils > 1 ? 's' : ''}` : 'Réflexion'}{nEchecs ? ` · ${nEchecs} échec${nEchecs > 1 ? 's' : ''}` : ''}{nDemandes ? ` · ${nDemandes} demande${nDemandes > 1 ? 's' : ''}` : ''}
+            {#if m.extras?.modele}<span class="muet">· {m.extras.modele}</span>{/if}
+            {#if m.extras?.usage?.entree}<span class="muet">· {nombre(m.extras.usage.entree)} → {nombre(m.extras.usage.sortie)} jetons</span>{/if}
+            <span class="chevron" class:ouvert={voirDeroule}>›</span>
+          </button>
+        {/if}
+        {#if deplie && visibles.length}
+          <ol class="etapes" aria-label="Déroulé du travail de Merlin" aria-live={enDirect ? 'polite' : 'off'}>
+            {#if enDirect && etapes.length > visibles.length}
+              <li class="plus"><button onclick={() => (toutVoir = true)}>… {etapes.length - visibles.length} étape{etapes.length - visibles.length > 1 ? 's' : ''} plus tôt</button></li>
+            {/if}
+            {#each visibles as e}
+              {#if e.genre === 'pensee'}
+                <li class="e-pensee"><span class="ic" aria-hidden="true">✦</span><em>{enDirect ? queue(e.texte, 240) : e.texte}</em></li>
+              {:else if e.genre === 'commentaire'}
+                <li class="e-comm"><span class="ic" aria-hidden="true">❧</span><span>{e.texte}</span></li>
+              {:else if e.genre === 'outil'}
+                <li class="e-outil {e.etat}">
+                  <span class="ic" aria-hidden="true">{#if e.etat === 'encours'}<span class="tourne"><Icone nom="sablier" taille={13} /></span>{:else if e.etat === 'ok'}✓{:else}✗{/if}</span>
+                  <span class="corps"><strong>{e.nom}</strong> <span class="mono">{e.resume}</span>
+                    {#if e.detail}<details><summary>{e.etat === 'echec' ? 'pourquoi' : 'résultat'}</summary><pre>{e.detail}</pre></details>{/if}</span>
+                </li>
+              {:else if e.genre === 'approbation'}
+                <li class="e-demande {e.etat}"><span class="ic" aria-hidden="true">✋</span><span class="corps">Commande {e.etat === 'accordee' ? `autorisée (${CHOIX[e.reponse ?? ''] ?? e.reponse})` : e.etat === 'refusee' ? 'refusée' : 'expirée sans réponse'} : <code>{queue(e.commande, 120)}</code></span></li>
+              {:else if e.genre === 'question'}
+                <li class="e-demande {e.etat}"><span class="ic" aria-hidden="true">?</span><span class="corps">{e.question} → {e.reponse ?? (e.etat === 'expiree' ? 'sans réponse' : '…')}</span></li>
+              {/if}
+            {/each}
+          </ol>
+        {/if}
+      </div>
+    {:else if outils.length || (enDirect && (reflechit || commentaires.length))}
       <div class="outils">
         <button class="resume-outils" onclick={() => (ouvert = !ouvert)} aria-expanded={ouvert}>
           {#if enDirect && outils.some((o) => !o.fini)}<span class="tourne"><Icone nom="sablier" taille={13} /></span>{/if}
@@ -75,6 +133,34 @@
         {#each commentaires as c}<p class="commentaire">{c}</p>{/each}
       </div>
     {/if}
+
+    {#each demandes as d (d.id)}
+      <div class="demande" class:envoi={d.etat === 'envoi'} role="group" aria-label={d.genre === 'approbation' ? 'Merlin demande ton accord' : 'Merlin te pose une question'}>
+        {#if d.genre === 'approbation'}
+          <p class="titre-demande"><span aria-hidden="true">✋</span> Merlin demande ton accord pour lancer une commande</p>
+          {#if d.description}<p class="pourquoi">{d.description}</p>{/if}
+          <pre class="commande">{d.commande}</pre>
+          <div class="choix">
+            {#each d.choix as c}
+              <button class="bouton petit" class:principal={c === 'once'} class:danger={c === 'deny'} disabled={d.etat === 'envoi' || !onrepondre} onclick={() => onrepondre?.(d.id, c)}>{CHOIX[c] ?? c}</button>
+            {/each}
+          </div>
+        {:else}
+          <p class="titre-demande"><span aria-hidden="true">?</span> {d.question}</p>
+          {#if d.options.length}
+            <div class="choix">
+              {#each d.options as o}<button class="bouton petit" disabled={d.etat === 'envoi' || !onrepondre} onclick={() => onrepondre?.(d.id, o)}>{o}</button>{/each}
+            </div>
+          {/if}
+          <form class="libre" onsubmit={(ev) => (ev.preventDefault(), libres[d.id]?.trim() && onrepondre?.(d.id, libres[d.id]))}>
+            <input class="champ" placeholder="Ta réponse…" bind:value={libres[d.id]} disabled={d.etat === 'envoi'} />
+            <button class="bouton principal petit" disabled={!libres[d.id]?.trim() || d.etat === 'envoi'}>Répondre</button>
+          </form>
+        {/if}
+        {#if d.etat === 'envoi'}<p class="muet petit-texte">Je transmets à Merlin…</p>{/if}
+      </div>
+    {/each}
+    {#each alertes as a}<p class="alerte-tour"><span aria-hidden="true">⚠</span> {a.texte}</p>{/each}
 
     {#if pensee}
       <div class="pensee">
@@ -129,12 +215,23 @@
   .avatar {
     flex-shrink: 0;
   }
+  /* Merlin en pixel art, éclairé par la chandelle ; la lueur vacille pendant qu'il travaille */
   .avatar img {
     display: block;
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-    box-shadow: 0 0 0 1px var(--bord-fort), 0 2px 12px color-mix(in srgb, var(--accent) 25%, transparent);
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    image-rendering: pixelated;
+    border: 1px solid color-mix(in srgb, var(--or) 55%, var(--bord-fort));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--fond) 70%, transparent), 0 2px 14px color-mix(in srgb, var(--or) 30%, transparent);
+  }
+  .vivant .avatar img {
+    animation: chandelle 2.4s ease-in-out infinite alternate;
+  }
+  @keyframes chandelle {
+    0% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--fond) 70%, transparent), 0 0 10px color-mix(in srgb, var(--or) 30%, transparent); }
+    45% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--fond) 70%, transparent), 0 0 22px color-mix(in srgb, var(--or) 55%, transparent); }
+    100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--fond) 70%, transparent), 0 0 15px color-mix(in srgb, var(--or) 40%, transparent); }
   }
   .bulle {
     position: relative;
@@ -147,14 +244,25 @@
     font-size: 1.06rem;
     line-height: 1.6;
   }
+  /* Les réponses de Merlin s'ouvrent sur une lettrine, comme une page de grimoire */
+  .assistant .bulle :global(.prose > p:first-child::first-letter) {
+    font-family: var(--police-titre);
+    font-size: 1.75em;
+    line-height: 0.8;
+    margin-right: 0.03em;
+    color: var(--accent);
+    text-shadow: 0 0 14px color-mix(in srgb, var(--or) 35%, transparent);
+  }
+  /* Tes messages : un billet glissé dans le livre (et non plus une boîte brune) */
   .user .bulle {
-    background: color-mix(in srgb, var(--accent-doux) 85%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+    background: var(--billet);
+    border: 1px solid var(--billet-bord);
+    border-left: 3px solid color-mix(in srgb, var(--billet-bord) 60%, var(--accent));
     color: var(--encre);
     padding: 0.55rem 0.9rem;
-    border-radius: 16px 16px 4px 16px;
+    border-radius: 4px 14px 14px 4px;
     max-width: 85%;
-    box-shadow: var(--ombre);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--encre) 6%, transparent), 0 6px 18px rgb(0 0 0 / 0.12);
   }
   .texte-user {
     margin: 0;
@@ -422,5 +530,141 @@
     100% {
       opacity: 0.4;
     }
+  }
+
+  /* ─── Le déroulé : des notes de marge le long d'un filet doré ─── */
+  .deroule {
+    margin-bottom: 0.55rem;
+  }
+  .fil-ic {
+    color: var(--or);
+  }
+  .etapes {
+    list-style: none;
+    margin: 0.35rem 0 0;
+    padding: 0.1rem 0 0.1rem 0.9rem;
+    border-left: 1px solid color-mix(in srgb, var(--or) 45%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 0.28rem;
+    font-size: 0.86rem;
+    color: var(--encre-2);
+  }
+  .etapes li {
+    display: flex;
+    gap: 0.45rem;
+    align-items: baseline;
+    min-width: 0;
+  }
+  .etapes .ic {
+    flex: 0 0 1rem;
+    text-align: center;
+    color: var(--or);
+    font-size: 0.85em;
+  }
+  .e-pensee em {
+    color: var(--encre-3);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .e-comm {
+    font-style: italic;
+  }
+  .e-outil .corps {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .e-outil.ok .ic {
+    color: var(--ok);
+  }
+  .e-outil.echec,
+  .e-outil.echec .ic {
+    color: var(--danger);
+  }
+  .e-outil.encours {
+    color: var(--accent-encre);
+  }
+  .e-outil details {
+    margin-top: 0.15rem;
+  }
+  .e-outil summary {
+    cursor: pointer;
+    color: var(--encre-3);
+    font-size: 0.8rem;
+  }
+  .e-outil pre,
+  .commande {
+    margin: 0.25rem 0 0;
+    padding: 0.5rem 0.65rem;
+    max-height: 14rem;
+    overflow: auto;
+    background: var(--code-fond);
+    color: var(--code-encre);
+    border-radius: var(--r-petit);
+    font-family: var(--police-mono);
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .e-demande.refusee,
+  .e-demande.expiree {
+    color: var(--encre-3);
+  }
+  .e-demande code {
+    font-size: 0.8em;
+  }
+  .plus button {
+    border: none;
+    background: none;
+    padding: 0;
+    color: var(--encre-3);
+    font-style: italic;
+    cursor: pointer;
+  }
+  /* ─── Une demande de Merlin : impossible à manquer ─── */
+  .demande {
+    margin: 0.4rem 0 0.7rem;
+    padding: 0.75rem 0.9rem 0.8rem;
+    border: 1px solid color-mix(in srgb, var(--or) 60%, var(--bord-fort));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--or-doux) 55%, var(--surface));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--or) 14%, transparent), var(--ombre);
+    animation: appel 2.2s ease-in-out 3;
+  }
+  .demande.envoi {
+    opacity: 0.7;
+    animation: none;
+  }
+  @keyframes appel {
+    50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--or) 22%, transparent), var(--ombre); }
+  }
+  .titre-demande {
+    margin: 0 0 0.35rem;
+    font-weight: 650;
+  }
+  .pourquoi {
+    margin: 0 0 0.3rem;
+    color: var(--encre-2);
+    font-size: 0.9rem;
+  }
+  .choix {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.6rem;
+  }
+  .libre {
+    display: flex;
+    gap: 0.4rem;
+    margin-top: 0.55rem;
+  }
+  .alerte-tour {
+    margin: 0.2rem 0 0.5rem;
+    padding: 0.45rem 0.7rem;
+    border-left: 3px solid var(--danger);
+    background: var(--danger-doux);
+    color: var(--danger);
+    border-radius: 0 var(--r-petit) var(--r-petit) 0;
+    font-size: 0.9rem;
   }
 </style>

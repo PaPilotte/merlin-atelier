@@ -5,12 +5,13 @@
   import Message from '#lib/components/Message.svelte';
   import Composeur from '#lib/components/Composeur.svelte';
   import Panneau from '#lib/components/Panneau.svelte';
+  import Commandes from '#lib/components/Commandes.svelte';
   import Icone from '#lib/components/Icone.svelte';
   import { api, dateRelative } from '#lib/client/api.ts';
   import { ecouter, toast } from '#lib/client/direct.svelte.ts';
   import { calqueOuvert, fermerCalque, glisserPourFermer, ouvrirCalque } from '#lib/client/gestes.ts';
   import { lirePosition, lireQcm, rendreLigne } from '#lib/markdown.ts';
-  import type { Cible, ExtrasMessage, MessageChat, QcmChat } from '#lib/shared/types.ts';
+  import type { Cible, Etape, ExtrasMessage, MessageChat, QcmChat } from '#lib/shared/types.ts';
   import { apercuVoix, creerConversation, type EtatConversation } from '#lib/client/conversation.ts';
 
   let { data } = $props();
@@ -68,6 +69,85 @@
   let epreuve = $state(false);
   let lettre = $state('');
   let composeur = $state() as Composeur;
+  // Menu des commandes (« / ») : null = fermé, sinon le filtre tapé après « / »
+  let menuCmd = $state<string | null>(null);
+  let menuParBouton = $state(false);
+  let commandes = $state<Commandes>();
+  // Une demande de Merlin (approbation, question) attend la réponse de Pat
+  const enAttente = $derived(
+    (direct?.extras.deroule ?? []).filter(
+      (e): e is Extract<Etape, { genre: 'approbation' | 'question' }> => (e.genre === 'approbation' || e.genre === 'question') && e.etat === 'attente'
+    )
+  );
+
+  async function repondre(id: string, reponse: string) {
+    try {
+      await api(`/api/salle/${data.conversation.id}/repondre`, { method: 'POST', json: { id, reponse } });
+    } catch (e) {
+      toast('Réponse non transmise', (e as Error).message, 'alerte');
+    }
+  }
+  async function orienter(texte: string): Promise<boolean> {
+    try {
+      await api(`/api/salle/${data.conversation.id}/orienter`, { method: 'POST', json: { texte } });
+      toast('Consigne glissée', 'Merlin la lira au prochain pas.');
+      return true;
+    } catch (e) {
+      toast('Consigne non transmise', (e as Error).message, 'alerte');
+      return false;
+    }
+  }
+  function voirDemande() {
+    document.querySelector('.fil .demande')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  /** /save : la séance en Markdown */
+  function exporter() {
+    const lignes = [`# ${data.conversation.titre}`, ''];
+    for (const m of messages) {
+      lignes.push(`## ${m.role === 'user' ? 'Moi' : 'Merlin'} · ${new Date(m.cree).toLocaleString('fr-CA')}`, '', m.contenu, '');
+      if (m.extras?.qcm) lignes.push(...m.extras.qcm.options.map((o) => `- ${o.lettre}. ${o.texte}`), '');
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lignes.join('\n')], { type: 'text/markdown' }));
+    a.download = `${data.conversation.titre.replace(/[^\p{L}\p{N} -]+/gu, '').slice(0, 60) || 'seance'}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  async function actionCommande(action: string, arg?: string) {
+    if (composeur?.brouillon() && /^\//.test((document.querySelector('.composeur textarea') as HTMLTextAreaElement | null)?.value ?? '')) composeur.vider();
+    menuCmd = null;
+    switch (action) {
+      case 'nouvelle':
+        return goto('/salle?nouvelle=1');
+      case 'reessayer': {
+        const dernier = [...messages].reverse().find((m) => m.role === 'user');
+        if (dernier) await envoyer(dernier.contenu, dernier.pieces.map((p) => p.id));
+        else toast('/retry', 'Rien à réessayer dans cette séance.');
+        return;
+      }
+      case 'exporter':
+        return exporter();
+      case 'arreter':
+        return arreter();
+      case 'orienter':
+        await orienter(arg ?? '');
+        return;
+      case 'approuver': {
+        const d = enAttente.find((e) => e.genre === 'approbation');
+        if (d) await repondre(d.id, arg ?? 'once');
+        return;
+      }
+      case 'message':
+        await envoyer(arg ?? '', []);
+        return;
+      case 'remplir':
+        return composeur?.remplir(arg ?? '');
+      case 'aller':
+        return goto(arg?.startsWith('/') ? arg : `/salle/${arg}`);
+      case 'actualiser':
+        return refreshAll();
+    }
+  }
 
   // ─── Conversation vocale ─────────────────────────────────────────────
   let etatConv = $state<EtatConversation>('arret');
@@ -381,6 +461,9 @@
           break;
         case 'reflexion':
           direct.reflechit = true;
+          break;
+        case 'etape':
+          (direct.extras.deroule ??= [])[t.i] = t.etape;
           break;
         case 'qcm':
           direct.extras.qcm = t.qcm;
@@ -757,7 +840,7 @@
           </div>
         {/if}
         {#each messages as m (m.id)}
-          <Message {m} titres={data.titres} {existants} onouvrir={afficher} />
+          <Message {m} titres={data.titres} {existants} onouvrir={afficher} onrepondre={repondre} />
         {/each}
         {#if direct}
           <Message
@@ -769,6 +852,7 @@
             commentaires={direct.commentaires}
             reflechit={direct.reflechit}
             onouvrir={afficher}
+            onrepondre={repondre}
           />
         {/if}
         {#if qcm}
@@ -791,7 +875,7 @@
       {#if replie}
         <button class="reprendre" onclick={() => allerEnBas(true)}>
           <Icone nom="crayon" taille={15} />
-          {qcm ? 'Répondre au QCM' : composeur?.brouillon() ? 'Reprendre ton brouillon' : enCours ? 'Merlin écrit…' : 'Répondre'}
+          {enAttente.length ? 'Merlin attend ta réponse' : qcm ? 'Répondre au QCM' : composeur?.brouillon() ? 'Reprendre ton brouillon' : enCours ? 'Merlin écrit…' : 'Répondre'}
           <span aria-hidden="true">↓</span>
         </button>
       {:else if !enBas && messages.length}
@@ -821,7 +905,27 @@
           </div>
         </div>
       {/if}
+      {#if enAttente.length && !replie}
+        <button class="attente-merlin" onclick={voirDemande}>
+          <span aria-hidden="true">✋</span>
+          {enAttente[0].genre === 'approbation' ? 'Merlin attend ton accord' : 'Merlin te pose une question'}
+          <span aria-hidden="true">↑</span>
+        </button>
+      {/if}
       <div class="composeur-boite" hidden={convActive}>
+        {#if menuCmd !== null}
+          <Commandes
+            bind:this={commandes}
+            conversation={data.conversation.id}
+            filtre={menuCmd}
+            recherche={menuParBouton}
+            {enCours}
+            attente={enAttente.some((e) => e.genre === 'approbation')}
+            reglages={{ modele: data.conversation.modele, fournisseur: data.conversation.fournisseur, raisonnement: data.conversation.raisonnement }}
+            onaction={actionCommande}
+            onfermer={() => (menuCmd = null)}
+          />
+        {/if}
         <Composeur
           bind:this={composeur}
           {enCours}
@@ -832,6 +936,9 @@
           bind:lettre
           onenvoyer={(t, p) => envoyer(t, p)}
           onstop={arreter}
+          onorienter={orienter}
+          oncommandes={(f, bouton) => ((menuCmd = f), (menuParBouton = !!bouton))}
+          onvalidercommande={(t) => commandes?.valider(t)}
           onconversation={data.dicteeServeur && conv.disponible ? demarrerConversation : undefined}
         />
       </div>
@@ -966,12 +1073,44 @@
   }
 
   /* ─── Chat ─── */
+  /* La salle de lecture : une chandelle près de la saisie, le clair de lune par la fenêtre,
+     et des rayonnages de livres sur les côtés quand l'écran est assez large. Tout reste en
+     retrait du texte : la colonne de lecture garde un fond uni. */
   .chat {
     position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
     min-width: 0;
+    isolation: isolate;
+    background:
+      radial-gradient(ellipse 50% 38% at 6% 100%, var(--lueur), transparent 72%),
+      radial-gradient(ellipse 28% 22% at 4% 104%, var(--lueur), transparent 70%),
+      radial-gradient(ellipse 42% 32% at 100% 0%, var(--lune), transparent 70%);
+  }
+  .chat::before,
+  .chat::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: calc((100% - 820px) / 2);
+    z-index: -1;
+    pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='120'%3E%3Cg fill-opacity='.55'%3E%3Crect x='2' y='30' width='11' height='80' fill='%237a2a22'/%3E%3Crect x='13' y='40' width='9' height='70' fill='%232f4a3a'/%3E%3Crect x='23' y='22' width='13' height='88' fill='%233a3f5a'/%3E%3Crect x='37' y='44' width='8' height='66' fill='%238a6a2a'/%3E%3Crect x='47' y='26' width='12' height='84' fill='%235a2a3a'/%3E%3Crect x='60' y='36' width='13' height='74' fill='%236b5233'/%3E%3Crect x='75' y='20' width='10' height='90' fill='%237a2a22'/%3E%3Crect x='86' y='32' width='14' height='78' fill='%232f4a3a'/%3E%3Crect x='103' y='50' width='9' height='60' fill='%233a3f5a' transform='rotate%28-9 107 110%29'/%3E%3Crect x='114' y='24' width='12' height='86' fill='%238a6a2a'/%3E%3Crect x='127' y='38' width='11' height='72' fill='%236b5233'/%3E%3C/g%3E%3Cg fill='%23e8c98a' fill-opacity='.22'%3E%3Crect x='2' y='40' width='11' height='2'/%3E%3Crect x='23' y='32' width='13' height='2'/%3E%3Crect x='23' y='98' width='13' height='2'/%3E%3Crect x='47' y='36' width='12' height='2'/%3E%3Crect x='75' y='30' width='10' height='2'/%3E%3Crect x='75' y='100' width='10' height='2'/%3E%3Crect x='114' y='34' width='12' height='2'/%3E%3C/g%3E%3Crect x='0' y='110' width='140' height='7' fill='%233e2a17' fill-opacity='.7'/%3E%3Crect x='0' y='117' width='140' height='3' fill='%23000' fill-opacity='.25'/%3E%3C/svg%3E") repeat;
+    opacity: var(--etageres);
+    -webkit-mask-image: linear-gradient(to var(--vers, right), #000 45%, transparent), linear-gradient(#000 70%, transparent);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to var(--vers, right), #000 45%, transparent), linear-gradient(#000 70%, transparent);
+    mask-composite: intersect;
+  }
+  .chat::before {
+    left: 0;
+  }
+  .chat::after {
+    right: 0;
+    --vers: left;
+    background-position: 70px 60px;
   }
   .tete {
     flex-shrink: 0;
@@ -1408,8 +1547,27 @@
     }
   }
   .composeur-boite {
+    position: relative;
     max-width: 820px;
     margin: 0 auto;
+  }
+  /* Merlin attend une réponse : un rappel au-dessus de la zone de saisie */
+  .attente-merlin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    max-width: 820px;
+    margin: 0 auto 0.45rem;
+    width: 100%;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid color-mix(in srgb, var(--or) 60%, var(--bord-fort));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--or-doux) 70%, var(--surface));
+    color: var(--encre);
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--or) 15%, transparent);
   }
   /* En lisant plus haut : la saisie se replie en une pastille */
   .bas.replie {

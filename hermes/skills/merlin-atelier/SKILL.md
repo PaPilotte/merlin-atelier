@@ -1,7 +1,7 @@
 ---
 name: merlin-atelier
 description: Se servir de l'Atelier, l'interface web de Pat — simulation, notion, QCM cliquable ou progression affichés à côté du chat ; photos, PDF et code déposés ; boîte de messages ; entretien du service. À charger quand un message arrive par l'Atelier, quand une idée gagne à être manipulée, ou quand Pat parle d'un fichier déposé.
-version: 0.5.0
+version: 0.6.0
 author: Merlin
 license: MIT
 metadata:
@@ -43,6 +43,9 @@ Un tableau à côté du chat, et un dépôt pour les feuilles de Pat. La règle 
 
 ## Boîte
 Message du matin (`rappel`) et revue du dimanche (`info`) : `mcp_atelier_notifier`, mêmes limites de lignes.
+
+## Ce que Pat voit de ton travail
+Il suit ton déroulé en direct (réflexion, outils, résultats) et répond lui-même dans l'Atelier aux approbations de commandes et à tes questions (`clarify`) : avant une commande sensible, dis en une phrase pourquoi. S'il glisse une consigne pendant que tu travailles, tiens-en compte au pas suivant.
 
 ## Entretien (Pat ne touche pas au terminal)
 Annonce en une ligne, puis fais :

@@ -49,6 +49,10 @@ export function db(): Database.Database {
   const colonnes = (d.prepare('PRAGMA table_info(messages)').all() as { name: string }[]).map((c) => c.name);
   // Ce que Merlin a montré pendant ce tour (QCM, simulations, notions, progression) : survit au rechargement.
   if (!colonnes.includes('extras')) d.exec("ALTER TABLE messages ADD COLUMN extras TEXT NOT NULL DEFAULT '{}'");
+  // Session Hermes de la séance (flux de session : approbations, questions, déroulé) et réglages de commandes.
+  const colConv = (d.prepare('PRAGMA table_info(conversations)').all() as { name: string }[]).map((c) => c.name);
+  for (const c of ['session_hermes', 'modele', 'fournisseur', 'raisonnement'])
+    if (!colConv.includes(c)) d.exec(`ALTER TABLE conversations ADD COLUMN ${c} TEXT`);
   g.__atelierDb = d;
   return d;
 }

@@ -68,6 +68,18 @@ absentes de la carte.
 - **Notions** (filtres et tris), **Séances** (journal), **Carte** (`ACCUEIL.md`).
 
 **Salle d'étude**
+- **Le travail de Merlin en direct** : sa réflexion, chaque outil lancé (avec son résultat ou son échec), ses
+  commentaires, et les problèmes (un tour qui ne donne plus signe de vie est signalé). Une fois le tour fini,
+  ce déroulé se replie en une ligne : outils, demandes, modèle, jetons.
+- **Approbations et questions** : quand Merlin veut lancer une commande sensible, ou te pose une question
+  (`clarify`), une carte s'affiche dans le fil et tu réponds d'un geste (une fois, pour la séance, toujours,
+  refuser). L'Atelier passe par le flux de session d'Hermes (`/api/sessions/{id}/chat/stream`) et surveille
+  l'état du run : une demande en attente apparaît même si son événement s'est perdu.
+- **Glisser une consigne** pendant que Merlin travaille, sans l'interrompre (`/steer`).
+- **Commandes** (`/` dans la zone de saisie, ou le bouton « / ») : `/model`, `/reasoning`, `/status`
+  (`/context`, `/usage`), `/title`, `/branch`, `/retry`, `/save`, `/stop`, `/steer`, `/approve`, `/deny`,
+  `/quit`, `/skills`, `/toolsets`, `/version`, `/refine`, `/plan`, `/learn`, `/help`. Celles que l'API
+  d'Hermes ne permet pas (`/compress`, `/undo`, `/personality`, `/yolo`, `/queue`…) sont listées avec la raison.
 - Le streaming de la réponse, avec les outils utilisés (Moodle, lecture, grimoire…) en puces repliables.
 - Le **mode Épreuve** : lettre A–E, curseur de confiance, pensée brute. Le message part au format
   `B · 70% · pensée`, celui des skills.

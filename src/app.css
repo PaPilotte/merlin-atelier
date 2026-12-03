@@ -43,6 +43,10 @@
   --code-encre: #f1e4c8;
 
   --lueur: rgb(214 140 40 / 0.16); /* halo de chandelle */
+  --lune: rgb(60 110 120 / 0.1); /* clair de lune par la fenêtre */
+  --billet: #f7eedb; /* tes messages : un billet de parchemin clair */
+  --billet-bord: #c8b087;
+  --etageres: 0.3; /* présence des rayonnages sur les côtés */
   --vignette: rgb(90 60 20 / 0.18);
   --grain: 0.22;
   --liseré: rgb(255 250 235 / 0.7);
@@ -93,6 +97,10 @@
     --code-fond: #0c0a07;
     --code-encre: #eadcbd;
     --lueur: rgb(230 150 60 / 0.13);
+    --lune: rgb(120 175 180 / 0.08);
+    --billet: #18211f;
+    --billet-bord: #2f4743;
+    --etageres: 0.5;
     --vignette: rgb(0 0 0 / 0.55);
     --grain: 0.12;
     --liseré: rgb(255 220 160 / 0.05);
@@ -134,6 +142,10 @@
   --code-fond: #0c0a07;
   --code-encre: #eadcbd;
   --lueur: rgb(230 150 60 / 0.13);
+  --lune: rgb(120 175 180 / 0.08);
+  --billet: #18211f;
+  --billet-bord: #2f4743;
+  --etageres: 0.5;
   --vignette: rgb(0 0 0 / 0.55);
   --grain: 0.12;
   --liseré: rgb(255 220 160 / 0.05);
