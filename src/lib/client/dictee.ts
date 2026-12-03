@@ -1,7 +1,8 @@
 // Dictée vocale. Deux moteurs :
 //
-// 1. « serveur » (si TRANSCRIPTION_URL ou TRANSCRIPTION_COMMAND est configuré) : le micro est enregistré
-//    (MediaRecorder, tous navigateurs), puis transcrit par Whisper sur le serveur quand on touche « arrêter ».
+// 1. « serveur » (si VOIX_URL, TRANSCRIPTION_URL ou TRANSCRIPTION_COMMAND est configuré) : le micro est enregistré
+//    (WAV 16 kHz, tous navigateurs), puis transcrit sur le serveur (Parakeet local via VOIX_URL, ou Whisper)
+//    quand on touche « arrêter ».
 //    C'est le plus fiable : pas de coupure, pas de doublons, et un bien meilleur français.
 // 2. « navigateur » (API Web Speech) : texte en direct, mais absente de Firefox, en panne dans
 //    Chromium/Brave (erreur « network »), et capricieuse sur téléphone. On la rend aussi solide que possible :
@@ -10,6 +11,8 @@
 //    - un provisoire jamais confirmé (fin de session brutale sur Android) est GARDÉ, pas effacé ;
 //    - une « génération » par session : un résultat en retard après l'arrêt est ignoré ;
 //    - un arrêt imprévu est signalé au lieu de laisser croire qu'on écoute encore.
+
+import { enWav, erreurMicro, microPossible, ouvrirMicro, transcrireWav, type Micro } from './micro.ts';
 
 export type EtatDictee = 'inactif' | 'ecoute' | 'transcription';
 
@@ -29,7 +32,7 @@ const MESSAGES: Record<string, string> = {
   'service-not-allowed': 'La reconnaissance vocale est désactivée sur cet appareil (sur iPhone : active Siri et la dictée).',
   'audio-capture': 'Aucun micro disponible.',
   network:
-    'La reconnaissance vocale de ce navigateur ne fonctionne pas (c’est le cas de Chromium, Brave, Opera…). Utilise Chrome, Edge ou Safari, ou active la transcription sur le serveur (voir README : TRANSCRIPTION_URL).'
+    'La reconnaissance vocale de ce navigateur ne fonctionne pas (c’est le cas de Chromium, Brave, Opera…). Utilise Chrome, Edge ou Safari, ou installe la voix de Merlin sur le serveur (voir README : VOIX_URL).'
 };
 
 const joindre = (a: string, b: string) => (a && b ? a.replace(/\s*$/, ' ') + b.replace(/^\s*/, '') : a || b);
@@ -38,8 +41,7 @@ const tactile = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer:
 
 export function creerDictee(o: Options) {
   const SR = typeof window === 'undefined' ? null : ((window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition);
-  const enregistrable = typeof window !== 'undefined' && typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
-  const moteurServeur = o.serveur && enregistrable;
+  const moteurServeur = o.serveur && microPossible();
   let etat: EtatDictee = 'inactif';
   const changer = (e: EtatDictee) => {
     etat = e;
@@ -47,78 +49,56 @@ export function creerDictee(o: Options) {
   };
 
   // ─── Moteur « serveur » ────────────────────────────────────────────────
-  let enreg: MediaRecorder | null = null;
-  let flux: MediaStream | null = null;
-  let audioCtx: AudioContext | null = null;
-  let animation = 0;
+  // Le micro est capté en WAV 16 kHz (AudioWorklet) : rien à décoder côté serveur, pas besoin de ffmpeg.
+  let micro: Micro | null = null;
+  let trames: Float32Array[] = [];
   let limite: ReturnType<typeof setTimeout>;
   let annule = false;
+  let lissage = 0;
 
   function libererMicro() {
-    cancelAnimationFrame(animation);
     clearTimeout(limite);
-    flux?.getTracks().forEach((t) => t.stop());
-    flux = null;
-    audioCtx?.close().catch(() => {});
-    audioCtx = null;
+    micro?.fermer();
+    micro = null;
     o.surNiveau?.(0);
   }
 
   async function demarrerServeur() {
     annule = false;
+    trames = [];
     changer('ecoute');
     try {
-      flux = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const m = await ouvrirMicro((t, rms) => {
+        trames.push(t);
+        lissage = lissage * 0.7 + Math.min(1, rms * 6) * 0.3;
+        o.surNiveau?.(lissage);
+      });
+      if (annule) return m.fermer();
+      micro = m;
     } catch (e) {
       changer('inactif');
-      const nom = (e as DOMException).name;
-      o.surErreur(nom === 'NotAllowedError' ? MESSAGES['not-allowed'] : nom === 'NotFoundError' ? MESSAGES['audio-capture'] : `Le micro n’a pas pu démarrer (${nom}).`);
+      o.surErreur(erreurMicro(e));
       return;
     }
-    if (annule) return libererMicro();
-    const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported?.(t)) ?? '';
-    const morceaux: Blob[] = [];
-    const r = new MediaRecorder(flux, type ? { mimeType: type } : undefined);
-    enreg = r;
-    r.ondataavailable = (e) => e.data.size && morceaux.push(e.data);
-    r.onstop = async () => {
-      enreg = null;
-      libererMicro();
-      if (annule) return changer('inactif');
-      changer('transcription');
-      try {
-        const blob = new Blob(morceaux, { type: r.mimeType || type || 'audio/webm' });
-        const rep = await fetch('/api/dictee', { method: 'POST', headers: { 'Content-Type': blob.type.split(';')[0] || 'audio/webm' }, body: blob });
-        if (!rep.ok) throw new Error((await rep.json().catch(() => ({}))).message ?? `HTTP ${rep.status}`);
-        const { texte } = (await rep.json()) as { texte: string };
-        if (!annule && texte) o.surTexte(texte);
-        else if (!annule && !texte) o.surErreur('Je n’ai rien entendu. Rapproche-toi du micro et réessaie.');
-      } catch (e) {
-        if (!annule) o.surErreur(`La transcription a échoué : ${(e as Error).message}`);
-      } finally {
-        if (etat === 'transcription') changer('inactif');
-      }
-    };
-    r.start(1000);
-    // Niveau sonore pour l'animation (facultatif)
+    limite = setTimeout(() => terminerServeur(), 5 * 60_000); // 5 min max
+  }
+
+  async function terminerServeur() {
+    if (!micro) return;
+    libererMicro();
+    const audio = trames;
+    trames = [];
+    if (annule) return changer('inactif');
+    changer('transcription');
     try {
-      audioCtx = new AudioContext();
-      const an = audioCtx.createAnalyser();
-      an.fftSize = 512;
-      audioCtx.createMediaStreamSource(flux).connect(an);
-      const buf = new Uint8Array(an.fftSize);
-      const boucle = () => {
-        an.getByteTimeDomainData(buf);
-        let s = 0;
-        for (const v of buf) s += ((v - 128) / 128) ** 2;
-        o.surNiveau?.(Math.min(1, Math.sqrt(s / buf.length) * 4));
-        animation = requestAnimationFrame(boucle);
-      };
-      boucle();
-    } catch {
-      /* pas d'animation : sans importance */
+      const texte = audio.length < 15 ? '' : await transcrireWav(enWav(audio));
+      if (!annule && texte) o.surTexte(texte);
+      else if (!annule && !texte) o.surErreur('Je n’ai rien entendu. Rapproche-toi du micro et réessaie.');
+    } catch (e) {
+      if (!annule) o.surErreur(`La transcription a échoué : ${(e as Error).message}`);
+    } finally {
+      if (etat === 'transcription') changer('inactif');
     }
-    limite = setTimeout(() => enreg?.state === 'recording' && enreg.stop(), 5 * 60_000); // 5 min max
   }
 
   // ─── Moteur « navigateur » (Web Speech) ───────────────────────────────
@@ -202,7 +182,7 @@ export function creerDictee(o: Options) {
     demarrer() {
       if (etat !== 'inactif') return;
       if (moteurServeur) return void demarrerServeur();
-      if (!SR) return o.surErreur('Ce navigateur ne propose pas la dictée. Utilise Chrome, Edge ou Safari, ou active la transcription sur le serveur (README : TRANSCRIPTION_URL).');
+      if (!SR) return o.surErreur('Ce navigateur ne propose pas la dictée. Utilise Chrome, Edge ou Safari, ou installe la voix de Merlin sur le serveur (README : VOIX_URL).');
       actif = true;
       acquis = '';
       premiere = true;
@@ -214,10 +194,9 @@ export function creerDictee(o: Options) {
     /** arrête en gardant ce qui vient d'être dit (moteur serveur : lance la transcription) */
     arreter() {
       if (moteurServeur) {
-        if (enreg?.state === 'recording') enreg.stop();
+        if (micro) void terminerServeur();
         else if (etat === 'ecoute') {
-          annule = true;
-          libererMicro();
+          annule = true; // le micro n'est pas encore ouvert : on renonce
           changer('inactif');
         }
         return;
@@ -236,8 +215,7 @@ export function creerDictee(o: Options) {
       if (etat === 'inactif') return;
       if (moteurServeur) {
         annule = true;
-        if (enreg?.state === 'recording') enreg.stop();
-        else libererMicro();
+        libererMicro();
         return changer('inactif');
       }
       actif = false;

@@ -11,6 +11,7 @@
   import { calqueOuvert, fermerCalque, glisserPourFermer, ouvrirCalque } from '#lib/client/gestes.ts';
   import { lirePosition, lireQcm, rendreLigne } from '#lib/markdown.ts';
   import type { Cible, ExtrasMessage, MessageChat, QcmChat } from '#lib/shared/types.ts';
+  import { apercuVoix, creerConversation, type EtatConversation } from '#lib/client/conversation.ts';
 
   let { data } = $props();
 
@@ -67,6 +68,83 @@
   let epreuve = $state(false);
   let lettre = $state('');
   let composeur = $state() as Composeur;
+
+  // ─── Conversation vocale ─────────────────────────────────────────────
+  let etatConv = $state<EtatConversation>('arret');
+  let niveauConv = $state(0);
+  let tourVocal = false; // la réponse en cours doit être lue à voix haute
+  let dejaDit = 0; // caractères déjà passés à la voix (le flux peut être rejoué à la reconnexion)
+  let recu = 0;
+  let verrouEcran: { release: () => Promise<void> } | null = null;
+  const conv = creerConversation({
+    get voixServeur() {
+      return data.voixServeur;
+    },
+    voix: () => data.voix,
+    surEtat: (e) => (etatConv = e),
+    surNiveau: (n) => (niveauConv = n),
+    surEnonce: (texte) => envoyer(texte, [], true),
+    surErreur: (m) => toast('Conversation', m, 'alerte')
+  });
+  const convActive = $derived(etatConv !== 'arret');
+  const LIBELLES: Record<EtatConversation, [string, string]> = {
+    arret: ['', ''],
+    ecoute: ['Je t’écoute', 'Parle quand tu veux : Merlin répond quand tu fais une pause.'],
+    entend: ['Je t’entends…', 'Fais une petite pause quand tu as fini.'],
+    transcription: ['Je note…', ''],
+    reflexion: ['Merlin réfléchit…', 'Touche le cercle pour l’interrompre.'],
+    parole: ['Merlin parle', 'Parle par-dessus, ou touche le cercle, pour l’interrompre.'],
+    pause: ['En pause', 'Merlin n’écoute plus. Touche « Reprendre » pour continuer.']
+  };
+  async function demarrerConversation() {
+    if (!data.dicteeServeur) return toast('Conversation', 'Installe d’abord la voix de Merlin sur le serveur (voir README : VOIX_URL).', 'info');
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await conv.demarrer();
+    if (etatConv === 'arret') return;
+    allerEnBas();
+    chargerVoix();
+    try {
+      verrouEcran = (await (navigator as any).wakeLock?.request('screen')) ?? null; // l'écran ne s'éteint pas en pleine conversation
+    } catch {
+      /* refusé : sans importance */
+    }
+  }
+  function terminerConversation() {
+    conv.arreter();
+    tourVocal = false;
+    verrouEcran?.release().catch(() => {});
+    verrouEcran = null;
+  }
+  // Choix de la voix (serveur vocal seulement), gardé sur le serveur pour tous les appareils
+  let voixListe = $state<{ id: string }[]>([]);
+  let voixChoisie = $state('');
+  async function chargerVoix() {
+    if (!data.voixServeur || voixListe.length) return;
+    const r = await api<{ voix: { id: string }[]; choisie: string }>('/api/voix/liste').catch(() => null);
+    if (r) {
+      voixListe = r.voix;
+      voixChoisie = r.choisie;
+    }
+  }
+  async function changerVoix(v: string) {
+    voixChoisie = v;
+    await api('/api/reglages', { method: 'POST', json: { voix: v } }).catch(() => {});
+    refreshAll();
+    if (etatConv === 'ecoute' || etatConv === 'pause') apercuVoix(v).catch(() => {});
+  }
+  function toucherOrbe() {
+    if (etatConv === 'reflexion') {
+      conv.interrompre();
+      if (enCours) arreter();
+    } else if (etatConv === 'parole') conv.interrompre();
+    else if (etatConv === 'pause') conv.basculerPause();
+  }
+  // Changer de séance coupe la conversation (un id dérivé : refreshAll() ne la coupe pas).
+  const idSeance = $derived(data.conversation.id);
+  $effect(() => {
+    idSeance;
+    return () => terminerConversation();
+  });
   let fil = $state<HTMLDivElement>();
   let contenuFil = $state<HTMLDivElement>();
   let bas = $state<HTMLDivElement>();
@@ -276,10 +354,16 @@
         case 'debut':
           // (re)connexion : le serveur rejoue tout le tour depuis le début
           direct = { contenu: '', outils: [], commentaires: [], reflechit: false, extras: {} };
+          recu = 0;
           break;
         case 'delta':
           direct.contenu += t.texte;
           direct.reflechit = false;
+          if (tourVocal) {
+            recu += t.texte.length;
+            if (recu > dejaDit) conv.recevoir(t.texte.slice(t.texte.length - (recu - dejaDit)));
+            dejaDit = Math.max(dejaDit, recu);
+          }
           break;
         case 'outil': {
           const o = direct.outils.find((x) => x.id === t.id);
@@ -317,6 +401,8 @@
           break;
         case 'fin':
         case 'aucun':
+          if (tourVocal) conv.finReponse();
+          tourVocal = false;
           source?.close();
           source = null;
           await recharger();
@@ -330,7 +416,19 @@
     };
   }
 
-  async function envoyer(texte: string, pieces: string[]): Promise<boolean> {
+  async function envoyer(texte: string, pieces: string[], parle = false): Promise<boolean> {
+    // En conversation, ce qui est tapé reçoit aussi une réponse dite à voix haute.
+    const vocal = parle || (convActive && etatConv !== 'pause');
+    if (parle && enCours) {
+      // Pat a coupé la parole à Merlin : on arrête sa réponse avant d'envoyer la nouvelle phrase.
+      tourVocal = false;
+      await arreter();
+      for (let i = 0; i < 50 && enCours; i++) await new Promise((r) => setTimeout(r, 100));
+      if (enCours) {
+        toast('Conversation', 'Merlin n’a pas encore fini : réessaie dans un instant.', 'info');
+        return false;
+      }
+    }
     try {
       const temporaire: MessageChat = {
         id: -Date.now(),
@@ -347,9 +445,13 @@
       replie = false;
       await tick();
       defiler(true);
-      await api(`/api/salle/${data.conversation.id}`, { method: 'POST', json: { texte, pieces } });
+      await api(`/api/salle/${data.conversation.id}`, { method: 'POST', json: { texte, pieces, voix: vocal } });
       qcmEvt = null;
       epreuve = false;
+      tourVocal = vocal && convActive;
+      dejaDit = 0;
+      recu = 0;
+      if (tourVocal) conv.preparerReponse();
       suivre();
       recharger(); // récupère les pièces jointes du message
       return true;
@@ -695,7 +797,31 @@
       {:else if !enBas && messages.length}
         <button class="vers-bas" onclick={() => allerEnBas()} aria-label="Aller au dernier message">↓</button>
       {/if}
-      <div class="composeur-boite">
+      {#if convActive}
+        <div class="conversation" data-etat={etatConv} style="--niveau: {niveauConv.toFixed(2)}" role="status" aria-live="polite">
+          <button class="orbe" onclick={toucherOrbe} aria-label={etatConv === 'parole' || etatConv === 'reflexion' ? 'Interrompre Merlin' : LIBELLES[etatConv][0]}>
+            <span class="coeur"></span>
+          </button>
+          <div class="conv-texte">
+            <strong>{LIBELLES[etatConv][0]}</strong>
+            {#if LIBELLES[etatConv][1]}<span>{LIBELLES[etatConv][1]}</span>{/if}
+          </div>
+          <div class="conv-actions">
+            {#if voixListe.length > 1}
+              <select class="choix-voix" value={voixChoisie} onchange={(e) => changerVoix((e.target as HTMLSelectElement).value)} aria-label="Voix de Merlin" title="Voix de Merlin">
+                {#each voixListe as v}<option value={v.id}>{v.id[0].toUpperCase() + v.id.slice(1)}</option>{/each}
+              </select>
+            {/if}
+            <button class="bouton petit" onclick={() => conv.basculerPause()} aria-label={etatConv === 'pause' ? 'Reprendre' : 'Pause'}>
+              <Icone nom={etatConv === 'pause' ? 'jouer' : 'pause'} taille={14} /> <span class="lib">{etatConv === 'pause' ? 'Reprendre' : 'Pause'}</span>
+            </button>
+            <button class="bouton petit" onclick={terminerConversation} aria-label="Terminer la conversation">
+              <Icone nom="fermer" taille={14} /> <span class="lib">Terminer</span>
+            </button>
+          </div>
+        </div>
+      {/if}
+      <div class="composeur-boite" hidden={convActive}>
         <Composeur
           bind:this={composeur}
           {enCours}
@@ -704,8 +830,9 @@
           dicteeServeur={data.dicteeServeur}
           bind:epreuve
           bind:lettre
-          onenvoyer={envoyer}
+          onenvoyer={(t, p) => envoyer(t, p)}
           onstop={arreter}
+          onconversation={data.dicteeServeur && conv.disponible ? demarrerConversation : undefined}
         />
       </div>
     </div>
@@ -1167,6 +1294,118 @@
   }
   .bas > :global(*) {
     pointer-events: auto;
+  }
+  /* Conversation vocale : un cercle qui respire avec la voix, l'état en clair, et deux boutons */
+  .conversation {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--bord-fort);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: var(--ombre-forte);
+  }
+  .orbe {
+    position: relative;
+    flex: none;
+    width: 3.2rem;
+    height: 3.2rem;
+    border: none;
+    border-radius: 50%;
+    background: var(--accent-doux);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .orbe::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0.25;
+    transform: scale(calc(1 + var(--niveau, 0) * 0.45));
+    transition: transform 0.08s linear;
+  }
+  .coeur {
+    position: relative;
+    width: 1.4rem;
+    height: 1.4rem;
+    border-radius: 50%;
+    background: var(--accent);
+    transform: scale(calc(0.85 + var(--niveau, 0) * 0.5));
+    transition: transform 0.08s linear;
+  }
+  .conversation[data-etat='reflexion'] .coeur,
+  .conversation[data-etat='transcription'] .coeur {
+    animation: pense 1.1s ease-in-out infinite;
+  }
+  .conversation[data-etat='parole'] .coeur {
+    border-radius: 30%;
+    animation: parle 0.6s ease-in-out infinite alternate;
+  }
+  .conversation[data-etat='pause'] .orbe {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+  @keyframes pense {
+    50% {
+      transform: scale(0.6);
+      opacity: 0.6;
+    }
+  }
+  @keyframes parle {
+    to {
+      transform: scale(1.12) rotate(45deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .coeur,
+    .orbe::before {
+      animation: none !important;
+      transition: none;
+    }
+  }
+  .conv-texte {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+  }
+  .conv-texte span {
+    font-size: 0.85rem;
+    opacity: 0.7;
+  }
+  .conv-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .choix-voix {
+    max-width: 7.5rem;
+    padding: 0.3rem 0.4rem;
+    border: 1px solid var(--bord);
+    border-radius: var(--r-petit);
+    background: var(--fond);
+    color: var(--encre);
+    font: inherit;
+    font-size: 0.85rem;
+  }
+  @media (max-width: 640px) {
+    .conversation {
+      border-radius: var(--r);
+      gap: 0.7rem;
+    }
+    .conv-texte span {
+      display: none;
+    }
+    .conv-actions .lib {
+      display: none;
+    }
   }
   .composeur-boite {
     max-width: 820px;

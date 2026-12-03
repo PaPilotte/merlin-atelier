@@ -179,7 +179,13 @@ export function messages(conversation: string): MessageChat[] {
 }
 
 // ─── Un tour de parole ────────────────────────────────────────────────────
-export async function envoyer(conversation: string, texte: string, piecesIds: string[]): Promise<number> {
+// Consigne ajoutée (pour Merlin seulement, pas dans l'historique affiché) quand Pat parle en mode conversation.
+const consigneVoix = () =>
+  `\n\n[Mode conversation vocale : ${config.prenom} te parle à voix haute et ta réponse est lue par une voix de synthèse. Réponds comme à l’oral : court (2 à 4 phrases), ` +
+  'sans tableau, liste, titre, LaTeX ni bloc de code ; écris les nombres et symboles comme on les dit. Une seule question à la fois. ' +
+  'Si une formule, un schéma ou une simulation aide, montre-les avec tes outils de l’Atelier et dis simplement « regarde à droite ». La transcription peut contenir des erreurs : devine le sens.]';
+
+export async function envoyer(conversation: string, texte: string, piecesIds: string[], options: { voix?: boolean } = {}): Promise<number> {
   if (tourEnCours(conversation)) throw new Error('Merlin répond déjà dans cette séance.');
   const d = db();
   const conv = d.prepare('SELECT * FROM conversations WHERE id = ?').get(conversation) as { titre: string } | undefined;
@@ -211,6 +217,7 @@ export async function envoyer(conversation: string, texte: string, piecesIds: st
         })
         .join('\n');
   }
+  if (options.voix) lignes += consigneVoix();
   contenu.push({ type: 'input_text', text: lignes });
   for (const p of pieces) {
     if (p.genre === 'image') {

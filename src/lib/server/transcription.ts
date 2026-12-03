@@ -1,6 +1,7 @@
 // Transcription de la dictée côté serveur. Plus fiable que la reconnaissance vocale des navigateurs
 // (absente de Firefox, en panne dans Chromium/Brave, capricieuse sur téléphone) et bien meilleure en français.
-// Deux façons, au choix dans .env :
+// Trois façons, au choix dans .env (la première configurée gagne) :
+//  - VOIX_URL : le serveur vocal local de l'Atelier (voix/serveur.py, Parakeet) — recommandé, gratuit
 //  - TRANSCRIPTION_URL (+ TRANSCRIPTION_KEY, TRANSCRIPTION_MODEL) : toute API compatible OpenAI
 //    (/v1/audio/transcriptions : OpenAI, Groq, un serveur faster-whisper local…)
 //  - TRANSCRIPTION_COMMAND : une commande locale qui reçoit le chemin du fichier audio et écrit le texte
@@ -13,15 +14,17 @@ import crypto from 'node:crypto';
 import { config } from './config.ts';
 
 export function transcriptionDisponible(): boolean {
-  return !!(config.transcriptionUrl || config.transcriptionCommande);
+  return !!(config.voixUrl || config.transcriptionUrl || config.transcriptionCommande);
 }
 
 const EXT: Record<string, string> = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac' };
 
 export async function transcrire(audio: Buffer, type: string): Promise<string> {
   const ext = EXT[type.split(';')[0].trim()] ?? 'webm';
-  if (config.transcriptionUrl) {
-    const url = /\/audio\/transcriptions$/.test(config.transcriptionUrl) ? config.transcriptionUrl : `${config.transcriptionUrl}/v1/audio/transcriptions`;
+  const base = config.voixUrl || config.transcriptionUrl;
+  if (base) {
+    const url = /\/audio\/transcriptions$/.test(base) ? base : `${base}/v1/audio/transcriptions`;
+    const cle = config.voixUrl ? '' : config.transcriptionKey;
     const fd = new FormData();
     fd.append('file', new Blob([new Uint8Array(audio)], { type: type || 'audio/webm' }), `dictee.${ext}`);
     fd.append('model', config.transcriptionModel);
@@ -30,7 +33,7 @@ export async function transcrire(audio: Buffer, type: string): Promise<string> {
     const r = await fetch(url, {
       method: 'POST',
       body: fd,
-      headers: config.transcriptionKey ? { Authorization: `Bearer ${config.transcriptionKey}` } : {},
+      headers: cle ? { Authorization: `Bearer ${cle}` } : {},
       signal: AbortSignal.timeout(120_000)
     });
     if (!r.ok) throw new Error(`Le service de transcription a répondu ${r.status} ${(await r.text().catch(() => '')).slice(0, 200)}`);
@@ -51,5 +54,5 @@ export async function transcrire(audio: Buffer, type: string): Promise<string> {
       fs.rm(fichier, { force: true }).catch(() => {});
     }
   }
-  throw new Error('Aucune transcription configurée sur le serveur (TRANSCRIPTION_URL ou TRANSCRIPTION_COMMAND).');
+  throw new Error('Aucune transcription configurée sur le serveur (VOIX_URL, TRANSCRIPTION_URL ou TRANSCRIPTION_COMMAND).');
 }

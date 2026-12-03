@@ -6,3 +6,10 @@ dist
 data
 *.db
 *.db-*
+
+# Voix
+voix/.venv/
+voix/modeles/
+voix/voix.env
+voix/voix-perso/
+__pycache__/

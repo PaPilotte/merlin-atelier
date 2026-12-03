@@ -2,6 +2,7 @@ import { resume } from '#lib/server/grimoire.ts';
 import { lireReglage } from '#lib/server/db.ts';
 import { transcriptionDisponible } from '#lib/server/transcription.ts';
 import { config } from '#lib/server/config.ts';
+import { voixChoisie, voixDisponible } from '#lib/server/voix.ts';
 
 export function load({ locals }) {
   let dues: string[] = [];
@@ -20,6 +21,9 @@ export function load({ locals }) {
     dues: dues.length,
     pastilleForge: pastille,
     modePastille: mode,
-    dicteeServeur: transcriptionDisponible()
+    dicteeServeur: transcriptionDisponible(),
+    /** synthèse vocale locale (sinon : voix du navigateur en mode conversation) */
+    voixServeur: voixDisponible(),
+    voix: voixChoisie()
   };
 }

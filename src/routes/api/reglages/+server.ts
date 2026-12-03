@@ -19,5 +19,9 @@ export async function POST({ request }) {
     if (!['nouvelles', 'toutes', 'aucune'].includes(b.pastilleForge)) error(400, 'pastilleForge : nouvelles | toutes | aucune');
     ecrireReglage('pastille_forge', b.pastilleForge);
   }
+  if (b.voix !== undefined) {
+    if (typeof b.voix !== 'string' || !/^[\w.-]{0,64}$/.test(b.voix)) error(400, 'voix : identifiant attendu');
+    ecrireReglage('voix', b.voix);
+  }
   return json({ ok: true });
 }

@@ -65,7 +65,11 @@ export const config = {
   get prenom() {
     return (env.APPRENTI_PRENOM || 'Pat').trim();
   },
-  /** Transcription de la dictée côté serveur : API compatible OpenAI (/v1/audio/transcriptions)… */
+  /** Serveur vocal local (voix/serveur.py : Parakeet + Pocket TTS). Prioritaire sur TRANSCRIPTION_* */
+  get voixUrl() {
+    return (env.VOIX_URL || '').replace(/\/+$/, '');
+  },
+  /** Plan B — transcription de la dictée : API compatible OpenAI (/v1/audio/transcriptions)… */
   get transcriptionUrl() {
     return (env.TRANSCRIPTION_URL || '').replace(/\/+$/, '');
   },

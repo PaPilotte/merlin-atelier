@@ -83,8 +83,10 @@ absentes de la carte.
 - La **barre 📍** est lue dans les messages de Merlin.
 - Les **pièces jointes** se glissent, se collent ou se photographient. Les photos sont envoyées au modèle
   (réduites, orientation corrigée), les PDF et le code par leur chemin et leur texte extrait.
-- **Dictée** vocale : avec une transcription serveur (Whisper, voir plus bas), elle marche dans tous les
-  navigateurs, sans coupure ; sinon, la reconnaissance du navigateur (fr-CA), rendue plus robuste.
+- **Voix de Merlin** (100 % locale, sur le processeur, gratuite) : la **dictée** (bouton micro) et la
+  **conversation vocale** (bouton ondes) : on parle, Merlin répond à voix haute phrase par phrase, et on
+  peut lui couper la parole. Voir « La voix de Merlin » plus bas. Sans elle, la dictée retombe sur la
+  reconnaissance du navigateur (fr-CA).
 - Un **panneau latéral** affiche ce que Merlin montre. Les `[[notions]]` cliquées dans le chat s'y ouvrent aussi.
 - Une séance = une session Hermes : *Nouvelle séance* à chaque sujet, pour que Merlin relise sa mémoire à jour.
   Les séances se cherchent (titre et contenu). **Effacer une séance l'efface aussi chez Hermes** (session et
@@ -156,17 +158,30 @@ Hermes : il affiche les trois ajouts à faire.
 Conseillé : `git init ~/grimoire` (l'Atelier commite tes modifications ; Merlin peut faire de même) et
 `sudo loginctl enable-linger pat`.
 
-### Dictée fiable (conseillé)
+### La voix de Merlin (conseillé)
 
-La reconnaissance vocale des navigateurs est capricieuse (absente de Firefox, en panne dans Chromium et Brave,
-coupures sur téléphone). Pour une dictée qui marche partout, donne à l'Atelier un Whisper, dans `.env` :
+Un petit serveur local (`voix/`) donne des oreilles et une voix à Merlin, sans GPU ni abonnement :
 
-- **Local et gratuit** : `TRANSCRIPTION_COMMAND=<python avec faster-whisper> ~/merlin-atelier/deploy/transcrire.py`
-  (le Python de Hermes l'a souvent déjà ; sinon `pip install faster-whisper`). `WHISPER_MODEL=small` par défaut.
-- **API compatible OpenAI** : `TRANSCRIPTION_URL` (+ `TRANSCRIPTION_KEY`, `TRANSCRIPTION_MODEL`), par exemple
-  Groq (`https://api.groq.com/openai`, `whisper-large-v3-turbo`) ou OpenAI (`https://api.openai.com`, `whisper-1`).
+| | Modèle | Sur 4 cœurs | Mémoire |
+|---|---|---|---|
+| Oreilles | NVIDIA Parakeet TDT 0.6B v3 (int8, via onnx-asr) | ~0,4 s par phrase dite | ~1,3 Go |
+| Voix | Kyutai Pocket TTS, modèle français (secours : Piper) | premier son en ~0,2 s | ~1,5 Go |
 
-Puis `systemctl --user restart merlin-atelier`. On parle, on touche « Terminer », le texte arrive.
+```bash
+~/merlin-atelier/voix/installer.sh      # ~5 min, ~3 Go de disque ; ajoute VOIX_URL à .env et relance l'Atelier
+```
+
+- **Dictée** (micro) : on parle, on touche « Terminer », le texte arrive — dans tous les navigateurs.
+- **Conversation** (ondes) : on parle ; une pause d'environ 0,8 s passe la parole à Merlin, qui répond
+  court, à l'oral, phrase par phrase. Parler par-dessus (ou toucher le cercle) l'interrompt. Le choix de la
+  voix (Estelle, Marius, Jean…) est dans la barre de conversation. Écouteurs conseillés sur haut-parleur fort.
+- Le serveur n'écoute que sur `127.0.0.1:8662` ; son API est compatible OpenAI (`/v1/audio/transcriptions`,
+  `/v1/audio/speech`), donc **Hermes peut l'utiliser aussi** (messages vocaux Telegram) : voir `voix/README.md`.
+- Journal : `journalctl --user -u merlin-voix -f` ; réglages : `voix/voix.env`.
+
+Plan B sans le serveur vocal : `TRANSCRIPTION_COMMAND` (faster-whisper, `deploy/transcrire.py`) ou
+`TRANSCRIPTION_URL` (toute API compatible OpenAI) dans `.env` — dictée seulement ; la conversation
+utilise alors la voix du navigateur.
 
 ### Pastille du grimoire
 

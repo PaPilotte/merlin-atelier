@@ -15,8 +15,11 @@
     lettre = $bindable(''),
     dicteeServeur = false,
     onenvoyer,
-    onstop
+    onstop,
+    onconversation
   }: {
+    /** lance la conversation vocale (absent : bouton caché) */
+    onconversation?: () => void;
     /** la transcription de la dictée est configurée sur le serveur */
     dicteeServeur?: boolean;
     enCours: boolean;
@@ -278,6 +281,9 @@
     <button class="bouton discret petit" onclick={() => fichierInput.click()} title="Joindre une photo, un PDF, du code" aria-label="Joindre un fichier"><Icone nom="trombone" taille={19} /></button>
     <input bind:this={fichierInput} type="file" multiple hidden accept="image/*,.pdf,.py,.c,.h,.cpp,.hpp,.java,.js,.ts,.vhd,.vhdl,.v,.sv,.asm,.s,.txt,.md,.csv,.json,.ipynb,.kicad_sch" onchange={(e) => { const f = (e.target as HTMLInputElement).files; if (f) televerser(f); (e.target as HTMLInputElement).value = ''; }} />
     <button class="bouton discret petit" class:rec={dictee} disabled={etatDictee === 'transcription'} onclick={basculerDictee} title={dictee ? 'Terminer la dictée' : 'Dicter'} aria-label={dictee ? 'Terminer la dictée' : 'Dicter'} aria-pressed={dictee}><Icone nom="micro" taille={19} /></button>
+    {#if onconversation}
+      <button class="bouton discret petit" disabled={dictee} onclick={onconversation} title="Parler avec Merlin à voix haute (conversation)" aria-label="Conversation vocale"><Icone nom="onde" taille={19} /></button>
+    {/if}
     <button
       class="bouton discret petit"
       disabled={enCours}
