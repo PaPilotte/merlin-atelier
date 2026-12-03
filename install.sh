@@ -102,4 +102,7 @@ $(vert "Presque fini. Trois choses à faire à la main :")
    + une application Cloudflare Access sur ce nom d'hôte ; copie son « AUD tag » dans .env (CF_ACCESS_AUD),
    puis : systemctl --user restart merlin-atelier
 
+4) (Conseillé) La voix de Merlin — dictée et conversation vocale, locales et gratuites :
+     $ICI/voix/installer.sh
+
 FIN

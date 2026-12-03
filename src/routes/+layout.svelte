@@ -2,6 +2,7 @@
   import '../app.css';
   import { page } from '$app/state';
   import { refreshAll } from '$app/navigation';
+  import { api } from '#lib/client/api.ts';
   import { onMount } from 'svelte';
   import { connecter, direct, surGrimoire } from '#lib/client/direct.svelte.ts';
   import { calqueOuvert, fermerCalque, glisserPourFermer, ouvrirCalque } from '#lib/client/gestes.ts';
@@ -57,6 +58,17 @@
     }
   }
 
+  // Pastille rouge du grimoire : « nouvelles » (s'éteint quand on a vu les notions à forger), « toutes », « aucune ».
+  const modesPastille = [
+    { v: 'nouvelles', l: 'Nouvelles' },
+    { v: 'toutes', l: 'Toutes' },
+    { v: 'aucune', l: 'Aucune' }
+  ] as const;
+  async function changerPastille(v: string) {
+    await api('/api/reglages', { method: 'POST', json: { pastilleForge: v } }).catch(() => {});
+    refreshAll();
+  }
+
   function basculerPalette() {
     if (palette) fermerCalque('palette');
     else ouvrirCalque('palette');
@@ -93,7 +105,11 @@
     const racine = document.documentElement;
     const tactile = matchMedia('(pointer: coarse)');
     const vv = window.visualViewport;
-    const hauteur = () => racine.style.setProperty('--vh-visible', `${Math.round(vv?.height ?? window.innerHeight)}px`);
+    // --vv-haut : décalage du viewport visible (iOS fait glisser la page quand le clavier s'ouvre).
+    const hauteur = () => {
+      racine.style.setProperty('--vh-visible', `${Math.round(vv?.height ?? window.innerHeight)}px`);
+      racine.style.setProperty('--vv-haut', `${Math.max(0, Math.round(vv?.offsetTop ?? 0))}px`);
+    };
     const editable = (el: EventTarget | null) =>
       el instanceof HTMLElement && (el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit|file|color)$/.test((el as HTMLInputElement).type)));
     const focusIn = (e: FocusEvent) => {
@@ -105,6 +121,7 @@
       }, 60);
     hauteur();
     vv?.addEventListener('resize', hauteur);
+    vv?.addEventListener('scroll', hauteur);
     window.addEventListener('resize', hauteur);
     document.addEventListener('focusin', focusIn);
     document.addEventListener('focusout', focusOut);
@@ -114,6 +131,7 @@
     return () => {
       fin();
       vv?.removeEventListener('resize', hauteur);
+      vv?.removeEventListener('scroll', hauteur);
       window.removeEventListener('resize', hauteur);
       document.removeEventListener('focusin', focusIn);
       document.removeEventListener('focusout', focusOut);
@@ -139,7 +157,7 @@
         <a href={l.href} class:actif={actif(l.href)} aria-current={actif(l.href) ? 'page' : undefined} title={reduit ? l.libelle : undefined}>
           <Icone nom={l.icone} />
           <span>{l.libelle}</span>
-          {#if l.href === '/grimoire' && data.dues > 0}<span class="pastille" title="Notions à forger">{data.dues}</span>{/if}
+          {#if l.href === '/grimoire' && data.pastilleForge > 0}<span class="pastille" title="Nouvelles notions à forger">{data.pastilleForge}</span>{/if}
         </a>
       {/each}
     </nav>
@@ -171,7 +189,7 @@
       <a href={l.href} class:actif={actif(l.href)} aria-current={actif(l.href) ? 'page' : undefined}>
         <span class="ic">
           <Icone nom={l.icone} taille={21} />
-          {#if l.href === '/grimoire' && data.dues > 0}<span class="pastille mini">{data.dues}</span>{/if}
+          {#if l.href === '/grimoire' && data.pastilleForge > 0}<span class="pastille mini">{data.pastilleForge}</span>{/if}
         </span>
         <span>{l.court ?? l.libelle}</span>
       </a>
@@ -206,6 +224,14 @@
         <span>Boîte de Merlin<small>{direct.nonLues ? `${direct.nonLues} message${direct.nonLues > 1 ? 's' : ''} non lu${direct.nonLues > 1 ? 's' : ''}` : 'Messages du matin et du dimanche'}</small></span>
         {#if direct.nonLues > 0}<span class="pastille">{direct.nonLues}</span>{/if}
       </a>
+    </div>
+    <div class="reglage-m">
+      <span>Pastille du grimoire</span>
+      <div class="theme-m" role="radiogroup" aria-label="Pastille du grimoire">
+        {#each modesPastille as m}
+          <button role="radio" aria-checked={data.modePastille === m.v} class:on={data.modePastille === m.v} onclick={() => changerPastille(m.v)}>{m.l}</button>
+        {/each}
+      </div>
     </div>
     <div class="theme-m" role="radiogroup" aria-label="Thème">
       {#each themes as t}
@@ -602,6 +628,13 @@
     background: var(--surface);
     color: var(--encre);
     box-shadow: var(--ombre);
+  }
+  .reglage-m {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.9rem;
+    color: var(--encre-2);
   }
   .etat {
     display: flex;

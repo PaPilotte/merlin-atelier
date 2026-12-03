@@ -2,7 +2,7 @@
   import Markdown from './Markdown.svelte';
   import Icone from './Icone.svelte';
   import { lirePensee } from '#lib/markdown.ts';
-  import type { MessageChat } from '#lib/shared/types.ts';
+  import type { Cible, MessageChat } from '#lib/shared/types.ts';
 
   let {
     m,
@@ -11,9 +11,12 @@
     enDirect = false,
     outilsDirect = [],
     commentaires = [],
-    reflechit = false
+    reflechit = false,
+    onouvrir
   }: {
-    m: Pick<MessageChat, 'role' | 'contenu' | 'outils' | 'pieces' | 'statut' | 'cree'>;
+    m: Pick<MessageChat, 'role' | 'contenu' | 'outils' | 'pieces' | 'statut' | 'cree' | 'extras'>;
+    /** ouvre dans le panneau ce que Merlin a montré pendant ce tour */
+    onouvrir?: (c: Cible) => void;
     titres: Record<string, string>;
     existants: Set<string>;
     enDirect?: boolean;
@@ -25,6 +28,19 @@
   const pensee = $derived(m.role === 'user' ? lirePensee(m.contenu) : null);
   const outils = $derived(enDirect ? outilsDirect : m.outils.map((o) => ({ ...o, fini: true, id: '' })));
   let ouvert = $state(false);
+  const cibles = $derived(m.extras?.cibles ?? []);
+  const libelleCible = (c: Cible) =>
+    c.genre === 'simulation'
+      ? c.titre || c.slug.replace(/-/g, ' ')
+      : c.genre === 'notion'
+        ? titres[c.slug] ?? c.slug
+        : c.genre === 'markdown'
+          ? c.titre || 'Note'
+          : c.genre === 'depot'
+            ? c.titre || 'Pièce déposée'
+            : c.slug;
+  const genreCible = { simulation: 'Simulation', notion: 'Notion', depot: 'Pièce', seance: 'Séance', markdown: 'Note' } as const;
+  const iconeCible = { simulation: 'simulation', notion: 'grimoire', depot: 'fichier', seance: 'histoire', markdown: 'liste' } as const;
   const heure = $derived(m.cree ? new Date(m.cree).toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' }) : '');
 </script>
 
@@ -79,6 +95,18 @@
       <p class="attente"><span></span><span></span><span></span></p>
     {/if}
     {#if enDirect && m.contenu}<span class="curseur" aria-hidden="true"></span>{/if}
+
+    {#if cibles.length && onouvrir}
+      <div class="montres">
+        {#each cibles as c}
+          <button class="montre {c.genre}" onclick={() => onouvrir(c)}>
+            <span class="ic"><Icone nom={iconeCible[c.genre]} taille={20} /></span>
+            <span class="txt"><small>{genreCible[c.genre]}</small><span>{libelleCible(c)}</span></span>
+            <span class="ouvrir">Ouvrir <span aria-hidden="true">›</span></span>
+          </button>
+        {/each}
+      </div>
+    {/if}
 
     {#if m.statut !== 'ok'}
       <p class="statut {m.statut}">{m.statut === 'interrompu' ? 'Interrompu.' : m.statut === 'incomplet' ? 'Réponse incomplète (budget d’itérations atteint).' : 'Erreur.'}</p>
@@ -244,6 +272,71 @@
     margin: 0;
     width: 100%;
     white-space: pre-wrap;
+  }
+  .montres {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.7rem 0 0.2rem;
+  }
+  .montre {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    max-width: 460px;
+    padding: 0.55rem 0.8rem 0.55rem 0.55rem;
+    border: 1px solid var(--bord-fort);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: var(--ombre);
+    text-align: left;
+    cursor: pointer;
+    color: var(--encre);
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .montre:hover {
+    border-color: var(--accent);
+  }
+  .montre:active {
+    transform: scale(0.99);
+  }
+  .montre .ic {
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: var(--accent-doux);
+    color: var(--accent-encre);
+  }
+  .montre.simulation .ic {
+    background: linear-gradient(135deg, var(--accent-doux), var(--or-doux));
+  }
+  .montre .txt {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+    line-height: 1.25;
+  }
+  .montre .txt span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .montre small {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--encre-3);
+  }
+  .montre .ouvrir {
+    font-size: 0.85rem;
+    color: var(--accent-encre);
+    white-space: nowrap;
   }
   .statut {
     font-size: 0.82rem;

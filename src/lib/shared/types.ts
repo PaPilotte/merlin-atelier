@@ -107,11 +107,25 @@ export type Evenement =
   | { type: 'depot'; id: string };
 
 export type Cible =
-  | { genre: 'simulation'; slug: string }
+  | { genre: 'simulation'; slug: string; titre?: string }
   | { genre: 'notion'; slug: string }
-  | { genre: 'depot'; id: string }
+  | { genre: 'depot'; id: string; titre?: string }
   | { genre: 'seance'; slug: string }
   | { genre: 'markdown'; titre: string; contenu: string };
+
+export interface QcmChat {
+  question: string;
+  options: { lettre: string; texte: string }[];
+  /** barre de confiance demandée (Merlin peut l'omettre) */
+  confiance: boolean;
+}
+
+/** Ce que Merlin a montré pendant un tour (outils mcp_atelier_*), gardé avec son message */
+export interface ExtrasMessage {
+  qcm?: QcmChat;
+  cibles?: Cible[];
+  progression?: { etape: number; total: number; nom: string };
+}
 
 export interface MessageChat {
   id: number;
@@ -122,6 +136,7 @@ export interface MessageChat {
   pieces: { id: string; nom: string; genre: string }[];
   cree: string;
   statut: 'ok' | 'erreur' | 'interrompu' | 'incomplet';
+  extras?: ExtrasMessage;
 }
 
 export interface Conversation {

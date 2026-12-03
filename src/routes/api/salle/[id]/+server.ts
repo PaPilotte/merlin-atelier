@@ -9,10 +9,10 @@ export function GET({ params }) {
 }
 
 export async function POST({ params, request }) {
-  const { texte, pieces } = await request.json();
+  const { texte, pieces, voix } = await request.json();
   if (!String(texte ?? '').trim() && !(pieces ?? []).length) error(400, 'Message vide');
   try {
-    const id = await envoyer(params.id, String(texte ?? ''), Array.isArray(pieces) ? pieces.map(String) : []);
+    const id = await envoyer(params.id, String(texte ?? ''), Array.isArray(pieces) ? pieces.map(String) : [], { voix: voix === true });
     return json({ message: id });
   } catch (e) {
     error(409, (e as Error).message);

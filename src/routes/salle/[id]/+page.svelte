@@ -10,17 +10,26 @@
   import { ecouter, toast } from '#lib/client/direct.svelte.ts';
   import { calqueOuvert, fermerCalque, glisserPourFermer, ouvrirCalque } from '#lib/client/gestes.ts';
   import { lirePosition, lireQcm, rendreLigne } from '#lib/markdown.ts';
-  import type { Cible, MessageChat } from '#lib/shared/types.ts';
+  import type { Cible, ExtrasMessage, MessageChat, QcmChat } from '#lib/shared/types.ts';
+  import { apercuVoix, creerConversation, type EtatConversation } from '#lib/client/conversation.ts';
 
   let { data } = $props();
 
   let messages = $state<MessageChat[]>([]);
   let enCours = $state(false);
-  type Direct = { contenu: string; outils: { id: string; nom: string; resume: string; fini: boolean }[]; commentaires: string[]; reflechit: boolean };
+  type Direct = {
+    contenu: string;
+    outils: { id: string; nom: string; resume: string; fini: boolean }[];
+    commentaires: string[];
+    reflechit: boolean;
+    extras: ExtrasMessage;
+  };
   let direct = $state<Direct | null>(null);
   let cibles = $state<Cible[]>([]);
   let cibleActive = $state(0);
   let panneauOuvert = $state(false);
+  /** quelque chose de neuf a été montré pendant que le panneau était fermé (téléphone) */
+  let nouveauMontre = $state(false);
   // Tiroir des séances (quand la colonne est masquée) : un calque, refermé par le geste « retour ».
   const listeOuverte = $derived(calqueOuvert('seances'));
   let mobile = $state(false);
@@ -35,6 +44,8 @@
       /* stockage indisponible */
     }
   }
+  // Largeur du panneau sur ordinateur (poignée à glisser), en % de la zone de travail
+  let largeurPanneau = $state(46);
   // Recherche dans les séances (titres et contenu des messages)
   let recherche = $state('');
   let trouvees = $state<(typeof data.conversations[number] & { extrait?: string | null })[] | null>(null);
@@ -49,23 +60,103 @@
     }, 180);
   });
   const listeSeances = $derived(trouvees ?? data.conversations);
-  let feuillePanneau = $state<HTMLElement>();
   let tiroir = $state<HTMLElement>();
   let enBas = $state(true);
-  let qcmEvt = $state<{ question: string; options: { lettre: string; texte: string }[]; confiance: boolean; apres: number } | null>(null);
+  /** QCM ou progression reçus hors d'un tour de l'Atelier (Merlin ailleurs) : repli */
+  let qcmEvt = $state<(QcmChat & { apres: number }) | null>(null);
   let progEvt = $state<{ etape: number; total: number; nom: string; apres: number } | null>(null);
   let epreuve = $state(false);
   let lettre = $state('');
   let composeur = $state() as Composeur;
-  let fil: HTMLDivElement;
+
+  // ─── Conversation vocale ─────────────────────────────────────────────
+  let etatConv = $state<EtatConversation>('arret');
+  let niveauConv = $state(0);
+  let tourVocal = false; // la réponse en cours doit être lue à voix haute
+  let dejaDit = 0; // caractères déjà passés à la voix (le flux peut être rejoué à la reconnexion)
+  let recu = 0;
+  let verrouEcran: { release: () => Promise<void> } | null = null;
+  const conv = creerConversation({
+    get voixServeur() {
+      return data.voixServeur;
+    },
+    voix: () => data.voix,
+    surEtat: (e) => (etatConv = e),
+    surNiveau: (n) => (niveauConv = n),
+    surEnonce: (texte) => envoyer(texte, [], true),
+    surErreur: (m) => toast('Conversation', m, 'alerte')
+  });
+  const convActive = $derived(etatConv !== 'arret');
+  const LIBELLES: Record<EtatConversation, [string, string]> = {
+    arret: ['', ''],
+    ecoute: ['Je t’écoute', 'Parle quand tu veux : Merlin répond quand tu fais une pause.'],
+    entend: ['Je t’entends…', 'Fais une petite pause quand tu as fini.'],
+    transcription: ['Je note…', ''],
+    reflexion: ['Merlin réfléchit…', 'Touche le cercle pour l’interrompre.'],
+    parole: ['Merlin parle', 'Parle par-dessus, ou touche le cercle, pour l’interrompre.'],
+    pause: ['En pause', 'Merlin n’écoute plus. Touche « Reprendre » pour continuer.']
+  };
+  async function demarrerConversation() {
+    if (!data.dicteeServeur) return toast('Conversation', 'Installe d’abord la voix de Merlin sur le serveur (voir README : VOIX_URL).', 'info');
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await conv.demarrer();
+    if (etatConv === 'arret') return;
+    allerEnBas();
+    chargerVoix();
+    try {
+      verrouEcran = (await (navigator as any).wakeLock?.request('screen')) ?? null; // l'écran ne s'éteint pas en pleine conversation
+    } catch {
+      /* refusé : sans importance */
+    }
+  }
+  function terminerConversation() {
+    conv.arreter();
+    tourVocal = false;
+    verrouEcran?.release().catch(() => {});
+    verrouEcran = null;
+  }
+  // Choix de la voix (serveur vocal seulement), gardé sur le serveur pour tous les appareils
+  let voixListe = $state<{ id: string }[]>([]);
+  let voixChoisie = $state('');
+  async function chargerVoix() {
+    if (!data.voixServeur || voixListe.length) return;
+    const r = await api<{ voix: { id: string }[]; choisie: string }>('/api/voix/liste').catch(() => null);
+    if (r) {
+      voixListe = r.voix;
+      voixChoisie = r.choisie;
+    }
+  }
+  async function changerVoix(v: string) {
+    voixChoisie = v;
+    await api('/api/reglages', { method: 'POST', json: { voix: v } }).catch(() => {});
+    refreshAll();
+    if (etatConv === 'ecoute' || etatConv === 'pause') apercuVoix(v).catch(() => {});
+  }
+  function toucherOrbe() {
+    if (etatConv === 'reflexion') {
+      conv.interrompre();
+      if (enCours) arreter();
+    } else if (etatConv === 'parole') conv.interrompre();
+    else if (etatConv === 'pause') conv.basculerPause();
+  }
+  // Changer de séance coupe la conversation (un id dérivé : refreshAll() ne la coupe pas).
+  const idSeance = $derived(data.conversation.id);
+  $effect(() => {
+    idSeance;
+    return () => terminerConversation();
+  });
+  let fil = $state<HTMLDivElement>();
+  let contenuFil = $state<HTMLDivElement>();
+  let bas = $state<HTMLDivElement>();
   let collerEnBas = true;
   let source: EventSource | null = null;
   let renommer = $state(false);
   let titre = $state('');
 
   const existants = $derived(new Set(Object.keys(data.titres)));
+  const cle = (c: Cible) => (c.genre === 'markdown' ? `m:${c.titre}:${c.contenu.length}` : `${c.genre}:${'slug' in c ? c.slug : c.id}`);
 
-  // Changement de séance : on repart des données du serveur.
+  // Changement de séance : on repart des données du serveur, et on se place sur le dernier message.
   let idCourant = '';
   $effect(() => {
     if (data.conversation.id !== idCourant) {
@@ -76,31 +167,43 @@
       direct = null;
       qcmEvt = null;
       progEvt = null;
+      lettre = '';
+      replie = false;
+      cibles = [];
+      panneauOuvert = false;
       titre = data.conversation.titre;
+      collerEnBas = enBas = true;
+      // Ce que Merlin a montré dans cette séance revient dans le panneau (sans l'ouvrir).
+      for (const m of data.messages) for (const c of m.extras?.cibles ?? []) ajouterCible(c);
       if (enCours) suivre();
       tick().then(() => defiler(true));
     }
   });
 
-  const dernierAssistant = $derived([...messages].reverse().find((m) => m.role === 'assistant'));
+  const dernier = $derived(messages.at(-1));
   const position = $derived.by(() => {
+    if (direct?.extras.progression) return direct.extras.progression;
     if (progEvt && progEvt.apres >= messages.length) return progEvt;
     for (const m of [...messages].reverse()) {
       if (m.role !== 'assistant') continue;
+      if (m.extras?.progression) return m.extras.progression;
       const p = lirePosition(m.contenu);
       if (p) return p;
     }
     return progEvt;
   });
-  const qcm = $derived.by(() => {
-    if (enCours) return null;
-    if (qcmEvt && qcmEvt.apres >= messages.length - 1) return qcmEvt.options;
-    const dernier = messages.at(-1);
-    if (dernier?.role !== 'assistant') return null;
-    return lireQcm(dernier.contenu);
+  // Le QCM en attente de réponse : celui que Merlin a posé avec l'outil (gardé avec le message),
+  // sinon un QCM écrit dans son texte (« A. … B. … C. … »).
+  const qcm = $derived.by((): QcmChat | null => {
+    if (enCours || dernier?.role !== 'assistant') return null;
+    if (dernier.extras?.qcm) return dernier.extras.qcm;
+    if (qcmEvt && qcmEvt.apres >= messages.length - 1) return qcmEvt;
+    const o = lireQcm(dernier.contenu);
+    return o ? { question: '', options: o, confiance: true } : null;
   });
-  // Merlin peut poser un QCM sans barre de confiance (outil qcm, confiance: false).
-  const sansConfiance = $derived(!!qcm && !!qcmEvt && qcmEvt.apres >= messages.length - 1 && !qcmEvt.confiance);
+  // La question est déjà dans le message de Merlin la plupart du temps : on ne la répète pas.
+  const brut = (t: string) => t.toLowerCase().replace(/\\[a-z]+|[^a-z0-9àâçéèêëîïôûùüÿœ]/g, '');
+  const questionQcm = $derived(qcm?.question && !brut(dernier?.contenu ?? '').includes(brut(qcm.question).slice(0, 30)) ? qcm.question : '');
   $effect(() => {
     if (qcm) epreuve = true;
   });
@@ -122,36 +225,69 @@
     if (estQuestion(d.contenu)) epreuve = true;
   });
 
-  // Sur téléphone, c'est la PAGE qui défile (Safari peut alors replier ses barres et le clavier
-  // se comporte normalement) ; sur ordinateur, la colonne du fil.
-  const defileur = (): HTMLElement | null => (mobile ? (document.scrollingElement as HTMLElement) : fil);
+  // ─── Défilement ───────────────────────────────────────────────────────
+  // Le fil est la seule chose qui défile, sur téléphone comme sur ordinateur : la position est fiable,
+  // et la zone de saisie ne change jamais la hauteur de la page (fini les clignotements).
   function defiler(forcer = false) {
-    const el = defileur();
-    if (el && (forcer || collerEnBas)) el.scrollTop = el.scrollHeight;
+    if (fil && (forcer || collerEnBas)) fil.scrollTop = fil.scrollHeight;
   }
-  // Remonter dans la conversation replie la zone de saisie et le QCM : lecture sans encombrement.
+  // Remonter dans la conversation replie la zone de saisie (et le clavier) : lecture sans encombrement.
+  // On ne replie que sur un geste de Pat (molette, doigt, touches), jamais sur un défilement automatique.
   let replie = $state(false);
-  let saisieActive = false;
+  let dernierGeste = 0;
+  let dernierHaut = 0;
+  const geste = () => (dernierGeste = performance.now());
   function surDefilement() {
-    const el = defileur();
-    if (!el) return;
-    const reste = el.scrollHeight - el.scrollTop - el.clientHeight;
-    collerEnBas = reste < 80;
-    enBas = collerEnBas;
-    if (reste < 120) replie = false;
-    else if (reste > 260 && !saisieActive) replie = true;
+    if (!fil) return;
+    const haut = fil.scrollTop;
+    const reste = fil.scrollHeight - haut - fil.clientHeight;
+    const monte = haut < dernierHaut - 2;
+    dernierHaut = haut;
+    collerEnBas = reste < 60;
+    enBas = reste < 160;
+    if (reste < 40) replie = false;
+    else if (monte && reste > 220 && performance.now() - dernierGeste < 600 && !replie) {
+      replie = true;
+      const actif = document.activeElement as HTMLElement | null;
+      if (actif && bas?.contains(actif)) actif.blur(); // referme le clavier du téléphone
+    }
   }
-  async function allerEnBas() {
+  async function allerEnBas(focus = false) {
     collerEnBas = enBas = true;
     replie = false;
-    await tick(); // la zone de saisie réapparaît d'abord : la hauteur de la page change
-    const el = defileur();
-    el?.scrollTo({ top: el.scrollHeight, behavior: replie ? 'auto' : 'smooth' });
+    await tick();
+    fil?.scrollTo({ top: fil.scrollHeight, behavior: 'smooth' });
+    if (focus && !mobile) composeur?.focus();
   }
+  // La zone de saisie flotte au-dessus du fil : le fil réserve sa hauteur (seulement quand elle est dépliée,
+  // pour que replier ne fasse pas bouger le texte qu'on lit).
+  let hBas = $state(140);
+  $effect(() => {
+    if (!bas) return;
+    const ro = new ResizeObserver(() => {
+      if (replie || !bas) return;
+      const h = Math.ceil(bas.offsetHeight);
+      if (Math.abs(h - hBas) > 1) {
+        hBas = h;
+        requestAnimationFrame(() => defiler());
+      }
+    });
+    ro.observe(bas);
+    return () => ro.disconnect();
+  });
+  // Le contenu grandit après coup (images, maths, polices, simulation) : on reste collé en bas si on y était.
+  $effect(() => {
+    if (!contenuFil) return;
+    const ro = new ResizeObserver(() => defiler());
+    ro.observe(contenuFil);
+    return () => ro.disconnect();
+  });
 
-  // Sur téléphone, le panneau est une feuille par-dessus le chat : le geste « retour » la referme.
+  // ─── Panneau ──────────────────────────────────────────────────────────
+  // Sur téléphone, le panneau est plein écran : le geste « retour » le referme.
   function ouvrirPanneau() {
     panneauOuvert = true;
+    nouveauMontre = false;
     if (mobile) ouvrirCalque('panneau');
   }
   function fermerPanneau() {
@@ -171,6 +307,33 @@
     ouvrirCalque('seances');
   }
 
+  function ajouterCible(c: Cible): number {
+    const i = cibles.findIndex((x) => cle(x) === cle(c));
+    if (i >= 0) {
+      cibles[i] = c;
+      return i;
+    }
+    cibles = [...cibles.slice(-7), c];
+    return cibles.length - 1;
+  }
+  /** Pat ouvre quelque chose (carte dans le fil, lien [[notion]]) */
+  function afficher(c: Cible) {
+    cibleActive = ajouterCible(c);
+    if (!panneauOuvert) ouvrirPanneau();
+  }
+  /** Merlin montre quelque chose pendant qu'il répond : à côté sur ordinateur ; sur téléphone,
+   *  une carte dans le fil (on ne coupe pas la lecture en plein écran). */
+  function montre(c: Cible) {
+    const i = ajouterCible(c);
+    if (mobile) {
+      if (!panneauOuvert) nouveauMontre = true;
+      else cibleActive = i;
+      return;
+    }
+    cibleActive = i;
+    if (!panneauOuvert) ouvrirPanneau();
+  }
+
   async function recharger() {
     const r = await api<{ messages: MessageChat[]; enCours: boolean }>(`/api/salle/${data.conversation.id}`);
     messages = r.messages;
@@ -181,16 +344,26 @@
   function suivre() {
     source?.close();
     enCours = true;
-    direct = { contenu: '', outils: [], commentaires: [], reflechit: false };
+    direct = { contenu: '', outils: [], commentaires: [], reflechit: false, extras: {} };
     const id = data.conversation.id;
     source = new EventSource(`/api/salle/${id}/flux`);
     source.onmessage = async (ev) => {
       const t = JSON.parse(ev.data);
       if (!direct || id !== data.conversation.id) return;
       switch (t.t) {
+        case 'debut':
+          // (re)connexion : le serveur rejoue tout le tour depuis le début
+          direct = { contenu: '', outils: [], commentaires: [], reflechit: false, extras: {} };
+          recu = 0;
+          break;
         case 'delta':
           direct.contenu += t.texte;
           direct.reflechit = false;
+          if (tourVocal) {
+            recu += t.texte.length;
+            if (recu > dejaDit) conv.recevoir(t.texte.slice(t.texte.length - (recu - dejaDit)));
+            dejaDit = Math.max(dejaDit, recu);
+          }
           break;
         case 'outil': {
           const o = direct.outils.find((x) => x.id === t.id);
@@ -209,11 +382,27 @@
         case 'reflexion':
           direct.reflechit = true;
           break;
+        case 'qcm':
+          direct.extras.qcm = t.qcm;
+          break;
+        case 'progression':
+          direct.extras.progression = { etape: t.etape, total: t.total, nom: t.nom };
+          break;
+        case 'afficher': {
+          const l = (direct.extras.cibles ??= []);
+          if (!l.some((c) => cle(c) === cle(t.cible))) {
+            l.push(t.cible);
+            montre(t.cible);
+          }
+          break;
+        }
         case 'erreur':
           toast('Merlin', t.message, 'alerte');
           break;
         case 'fin':
         case 'aucun':
+          if (tourVocal) conv.finReponse();
+          tourVocal = false;
           source?.close();
           source = null;
           await recharger();
@@ -225,14 +414,21 @@
       await tick();
       defiler();
     };
-    source.onerror = () => {
-      // Le navigateur se reconnecte tout seul ; le serveur rejoue les trames déjà reçues.
-      if (direct) direct.contenu = '';
-      if (direct) direct.outils = [];
-    };
   }
 
-  async function envoyer(texte: string, pieces: string[]): Promise<boolean> {
+  async function envoyer(texte: string, pieces: string[], parle = false): Promise<boolean> {
+    // En conversation, ce qui est tapé reçoit aussi une réponse dite à voix haute.
+    const vocal = parle || (convActive && etatConv !== 'pause');
+    if (parle && enCours) {
+      // Pat a coupé la parole à Merlin : on arrête sa réponse avant d'envoyer la nouvelle phrase.
+      tourVocal = false;
+      await arreter();
+      for (let i = 0; i < 50 && enCours; i++) await new Promise((r) => setTimeout(r, 100));
+      if (enCours) {
+        toast('Conversation', 'Merlin n’a pas encore fini : réessaie dans un instant.', 'info');
+        return false;
+      }
+    }
     try {
       const temporaire: MessageChat = {
         id: -Date.now(),
@@ -246,11 +442,16 @@
       };
       messages = [...messages, temporaire];
       collerEnBas = true;
+      replie = false;
       await tick();
       defiler(true);
-      await api(`/api/salle/${data.conversation.id}`, { method: 'POST', json: { texte, pieces } });
+      await api(`/api/salle/${data.conversation.id}`, { method: 'POST', json: { texte, pieces, voix: vocal } });
       qcmEvt = null;
       epreuve = false;
+      tourVocal = vocal && convActive;
+      dejaDit = 0;
+      recu = 0;
+      if (tourVocal) conv.preparerReponse();
       suivre();
       recharger(); // récupère les pièces jointes du message
       return true;
@@ -265,15 +466,10 @@
     await api(`/api/salle/${data.conversation.id}/stop`, { method: 'POST' }).catch(() => {});
   }
 
-  function afficher(c: Cible) {
-    const cle = JSON.stringify(c);
-    const i = cibles.findIndex((x) => JSON.stringify(x) === cle);
-    if (i >= 0) cibleActive = i;
-    else {
-      cibles = [...cibles.slice(-7), c];
-      cibleActive = cibles.length - 1;
-    }
-    if (!panneauOuvert) ouvrirPanneau();
+  function choisir(l: string) {
+    epreuve = true;
+    lettre = lettre === l ? '' : l;
+    if (!mobile) composeur?.focus();
   }
 
   // Liens [[notion]] dans le chat : ouverts dans le panneau (Ctrl/Cmd+clic : nouvelle page).
@@ -313,18 +509,57 @@
     }
   }
 
+  // ─── Accueil d'une séance vide ────────────────────────────────────────
+  const salut = $derived.by(() => {
+    const h = new Date().getHours();
+    const p = data.prenom;
+    if (h < 5) return `Encore debout, ${p} ?`;
+    if (h < 12) return `Bonjour, ${p}.`;
+    if (h < 18) return `Bon après-midi, ${p}.`;
+    return `Bonsoir, ${p}.`;
+  });
+  const moment = $derived.by(() => {
+    const h = new Date().getHours();
+    return h < 5 ? 'cette nuit' : h < 12 ? 'ce matin' : h < 18 ? 'cet après-midi' : 'ce soir';
+  });
+  const precedente = $derived(data.conversations.find((c) => c.id !== data.conversation.id && c.titre !== 'Nouvelle séance'));
   const departs = [
-    { texte: 'Apprends-moi ', libelle: 'Apprends-moi…', remplir: true },
-    { texte: 'Forge.', libelle: 'Forge' },
-    { texte: "Où j'en suis ?", libelle: "Où j'en suis ?" },
-    { texte: "Qu'est-ce que j'ai demain ?", libelle: 'Mon horaire de demain' },
-    { texte: 'Quoi de neuf sur Moodle ?', libelle: 'Quoi de neuf sur Moodle ?' },
-    { texte: 'Retiens que ', libelle: 'Retiens que…', remplir: true }
+    { texte: 'Apprends-moi ', libelle: 'Apprends-moi…', icone: 'grimoire', remplir: true },
+    { texte: "Où j'en suis ?", libelle: "Où j'en suis ?", icone: 'graphe' },
+    { texte: "Qu'est-ce que j'ai demain ?", libelle: 'Mon horaire de demain', icone: 'histoire' },
+    { texte: 'Quoi de neuf sur Moodle ?', libelle: 'Quoi de neuf sur Moodle ?', icone: 'cloche' },
+    { texte: 'Retiens que ', libelle: 'Retiens que…', icone: 'memoire', remplir: true }
   ];
+
+  // ─── Poignée de largeur du panneau (ordinateur) ───────────────────────
+  let salle = $state<HTMLDivElement>();
+  function redimensionner(e: PointerEvent) {
+    if (!salle) return;
+    e.preventDefault();
+    const cible = e.currentTarget as HTMLElement;
+    cible.setPointerCapture(e.pointerId);
+    const r = salle.getBoundingClientRect();
+    const bouge = (ev: PointerEvent) => {
+      largeurPanneau = Math.round(Math.min(72, Math.max(28, ((r.right - ev.clientX) / r.width) * 100)));
+    };
+    const fin = () => {
+      cible.removeEventListener('pointermove', bouge);
+      cible.removeEventListener('pointerup', fin);
+      try {
+        localStorage.setItem('atelier-largeur-panneau', String(largeurPanneau));
+      } catch {
+        /* stockage indisponible */
+      }
+    };
+    cible.addEventListener('pointermove', bouge);
+    cible.addEventListener('pointerup', fin);
+  }
 
   onMount(() => {
     try {
       seancesReduites = !!localStorage.getItem('atelier-seances-reduites');
+      const l = Number(localStorage.getItem('atelier-largeur-panneau'));
+      if (l >= 28 && l <= 72) largeurPanneau = l;
     } catch {
       /* stockage indisponible */
     }
@@ -334,18 +569,25 @@
       mobile = mq.matches;
       large = mqLarge.matches;
     };
-    mqLarge.addEventListener('change', majMobile);
-    const surPage = () => mobile && surDefilement();
-    window.addEventListener('scroll', surPage, { passive: true });
     majMobile();
     mq.addEventListener('change', majMobile);
+    mqLarge.addEventListener('change', majMobile);
+    // Hors d'un tour de l'Atelier (Merlin travaille ailleurs) : les événements arrivent par le flux général.
     const fin = ecouter((e) => {
-      if (e.type === 'afficher') afficher(e.cible);
+      if (enCours) return; // pendant un tour, tout arrive par le flux de la séance
+      if (e.type === 'afficher') montre(e.cible);
       else if (e.type === 'qcm') {
-        qcmEvt = { question: e.question, options: e.options.map((t, i) => ({ lettre: String.fromCharCode(65 + i), texte: t })), confiance: e.confiance !== false, apres: messages.length };
-        if (e.jeNeSaisPas) qcmEvt.options.push({ lettre: String.fromCharCode(65 + e.options.length), texte: 'je ne sais pas' });
+        const options = [...e.options, ...(e.jeNeSaisPas ? ['je ne sais pas'] : [])].map((texte, i) => ({ lettre: String.fromCharCode(65 + i), texte }));
+        qcmEvt = { question: e.question, options, confiance: e.confiance !== false, apres: messages.length };
       } else if (e.type === 'progression') progEvt = { etape: e.etape, total: e.total, nom: e.nom, apres: messages.length };
     });
+    // Revenir sur l'onglet (téléphone déverrouillé) : on rattrape la réponse arrivée entre-temps.
+    const visible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (!enCours) recharger().catch(() => {});
+      else if (!source || source.readyState === EventSource.CLOSED) suivre();
+    };
+    document.addEventListener('visibilitychange', visible);
     const dire = page.url.searchParams.get('dire');
     const piece = page.url.searchParams.get('piece');
     if (piece) {
@@ -367,16 +609,21 @@
       fin();
       mq.removeEventListener('change', majMobile);
       mqLarge.removeEventListener('change', majMobile);
-      window.removeEventListener('scroll', surPage);
+      document.removeEventListener('visibilitychange', visible);
       source?.close();
     };
   });
 </script>
 
-
 <svelte:head><title>{data.conversation.titre} · Salle d'étude</title></svelte:head>
 
-<div class="salle" class:avec-panneau={panneauOuvert && cibles.length} class:seances-reduites={seancesReduites}>
+<div
+  class="salle"
+  bind:this={salle}
+  class:avec-panneau={panneauOuvert && cibles.length}
+  class:seances-reduites={seancesReduites}
+  style:--l-panneau="{largeurPanneau}%"
+>
   {#if listeOuverte}<div class="voile voile-seances" role="presentation" onclick={() => fermerCalque('seances')}></div>{/if}
   <aside
     class="seances"
@@ -390,7 +637,6 @@
       {:else}<button class="bouton discret petit" onclick={() => reduireSeances(true)} title="Réduire la colonne" aria-label="Réduire la colonne des séances"><Icone nom="replier" taille={18} /></button>{/if}
     </div>
     <button class="bouton principal plein" onclick={() => nouvelle()}><Icone nom="plus" taille={16} /> Nouvelle séance</button>
-    <p class="muet petit-texte aide">Une séance = une session Hermes. Commence-en une nouvelle à chaque sujet : Merlin relit alors sa mémoire à jour.</p>
     <input
       class="champ cherche-seance"
       type="search"
@@ -414,125 +660,204 @@
         {#if trouvees}<p class="muet petit-texte aucun">Aucune séance ne contient « {recherche.trim()} ».</p>{/if}
       {/each}
     </nav>
+    <p class="muet petit-texte aide">Une séance par sujet : Merlin relit alors sa mémoire à jour.</p>
   </aside>
 
   <section class="chat">
     <div class="tete">
-    <header class="entete">
-      <button class="bouton discret petit mobile" onclick={basculerListe} aria-label="Séances" aria-expanded={listeOuverte}><Icone nom="liste" taille={20} /></button>
-      {#if renommer}
-        <!-- svelte-ignore a11y_autofocus -->
-        <input class="champ titre-champ" bind:value={titre} onblur={enregistrerTitre} onkeydown={(e) => e.key === 'Enter' && enregistrerTitre()} autofocus enterkeyhint="done" />
-      {:else}
-        <button class="titre" onclick={() => (renommer = true)} title="Renommer">{data.conversation.titre}</button>
-      {/if}
-      <span class="espace"></span>
-      <button class="bouton discret petit" class:on={data.conversation.epinglee} onclick={epingler} title="Épingler" aria-label="Épingler"><Icone nom="epingle" taille={17} /></button>
-      <button class="bouton discret petit" onclick={supprimer} title="Effacer" aria-label="Effacer la séance"><Icone nom="poubelle" taille={17} /></button>
-      {#if cibles.length}
-        <button class="bouton petit" class:on={panneauOuvert} onclick={() => (panneauOuvert ? fermerPanneau() : ouvrirPanneau())} title="Ce que Merlin montre" aria-label="Panneau ({cibles.length})"><Icone nom="panneau" taille={16} /> {cibles.length}</button>
-      {/if}
-    </header>
+      <header class="entete">
+        <button class="bouton discret petit mobile" onclick={basculerListe} aria-label="Séances" aria-expanded={listeOuverte}><Icone nom="liste" taille={20} /></button>
+        {#if renommer}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input class="champ titre-champ" bind:value={titre} onblur={enregistrerTitre} onkeydown={(e) => e.key === 'Enter' && enregistrerTitre()} autofocus enterkeyhint="done" />
+        {:else}
+          <button class="titre" onclick={() => (renommer = true)} title="Renommer">{data.conversation.titre}</button>
+        {/if}
+        <span class="espace"></span>
+        {#if cibles.length}
+          <button
+            class="bouton petit montre-btn"
+            class:on={panneauOuvert}
+            class:nouveau={nouveauMontre}
+            onclick={() => (panneauOuvert ? fermerPanneau() : ouvrirPanneau())}
+            title="Ce que Merlin a montré"
+            aria-label="Ce que Merlin a montré ({cibles.length})"
+          >
+            <Icone nom="simulation" taille={16} /> <span class="n">{cibles.length}</span>
+          </button>
+        {/if}
+        <button class="bouton discret petit" class:on={data.conversation.epinglee} onclick={epingler} title="Épingler" aria-label="Épingler"><Icone nom="epingle" taille={17} /></button>
+        <button class="bouton discret petit" onclick={supprimer} title="Effacer" aria-label="Effacer la séance"><Icone nom="poubelle" taille={17} /></button>
+      </header>
 
-    {#if position}
-      <div class="progression" title="Progression de la leçon">
-        <span class="etape mono">{position.etape}/{position.total}</span>
-        <div class="barre"><i style="width:{(Math.min(position.etape, position.total) / position.total) * 100}%"></i></div>
-        <span class="nom">{position.nom}</span>
-      </div>
-    {/if}
+      {#if position}
+        <div class="progression" title="Progression de la leçon">
+          <span class="etape mono">{position.etape}/{position.total}</span>
+          <div class="barre"><i style="width:{(Math.min(position.etape, position.total) / position.total) * 100}%"></i></div>
+          <span class="nom">{position.nom}</span>
+        </div>
+      {/if}
     </div>
 
     <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
-    <div class="fil" bind:this={fil} onscroll={surDefilement} onclick={clicFil} role="log" aria-live="polite">
-      {#if !messages.length && !enCours}
-        <div class="accueil">
-          <svg class="chandelle" viewBox="0 0 80 120" aria-hidden="true">
-            <defs>
-              <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.45" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" /></radialGradient>
-              <linearGradient id="cire" x1="0" x2="1"><stop offset="0" stop-color="#d9c9a3" /><stop offset="0.6" stop-color="#f1e6c8" /><stop offset="1" stop-color="#bfae86" /></linearGradient>
-            </defs>
-            <circle class="halo" cx="40" cy="30" r="34" fill="url(#halo)" />
-            <path class="flamme" d="M40 12c5 8 8 12 8 18a8 8 0 0 1-16 0c0-6 3-10 8-18z" fill="#f2b84b" />
-            <path class="flamme coeur" d="M40 22c2.4 4 4 6 4 9a4 4 0 0 1-8 0c0-3 1.6-5 4-9z" fill="#fff1c8" />
-            <path d="M40 38v6" stroke="#3a2a18" stroke-width="1.6" />
-            <path d="M29 46c0-2 5-3 11-3s11 1 11 3v56H29z" fill="url(#cire)" />
-            <path d="M46 46c2 4 2 9 0 12" fill="none" stroke="#fff6dd" stroke-opacity=".7" stroke-width="2.4" stroke-linecap="round" />
-            <path d="M18 104h44l-4 8H22z" fill="#6b4f2c" /><ellipse cx="40" cy="104" rx="22" ry="3.5" fill="#8a6a3c" />
-          </svg>
-          <h2>Que veux-tu apprendre, jeune apprenti ?</h2>
-          {#if data.dues}<p class="muet">{data.dues} notion{data.dues > 1 ? 's attendent' : ' attend'} la forge.</p>{/if}
-          <div class="departs">
-            {#each departs as d}
-              <button class="bouton" onclick={() => (d.remplir ? composeur.remplir(d.texte) : envoyer(d.texte, []))}>{d.libelle}</button>
-            {/each}
+    <div
+      class="fil"
+      bind:this={fil}
+      onscroll={surDefilement}
+      onwheel={(e) => e.deltaY < 0 && geste()}
+      ontouchmove={geste}
+      onkeydown={(e) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && geste()}
+      onclick={clicFil}
+      role="log"
+      aria-live="polite"
+      style:--h-bas="{hBas}px"
+    >
+      <div class="contenu-fil" bind:this={contenuFil}>
+        {#if !messages.length && !enCours}
+          <div class="accueil">
+            <svg class="chandelle" viewBox="0 0 80 120" aria-hidden="true">
+              <defs>
+                <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="var(--accent)" stop-opacity="0.45" /><stop offset="1" stop-color="var(--accent)" stop-opacity="0" /></radialGradient>
+                <linearGradient id="cire" x1="0" x2="1"><stop offset="0" stop-color="#d9c9a3" /><stop offset="0.6" stop-color="#f1e6c8" /><stop offset="1" stop-color="#bfae86" /></linearGradient>
+              </defs>
+              <circle class="halo" cx="40" cy="30" r="34" fill="url(#halo)" />
+              <path class="flamme" d="M40 12c5 8 8 12 8 18a8 8 0 0 1-16 0c0-6 3-10 8-18z" fill="#f2b84b" />
+              <path class="flamme coeur" d="M40 22c2.4 4 4 6 4 9a4 4 0 0 1-8 0c0-3 1.6-5 4-9z" fill="#fff1c8" />
+              <path d="M40 38v6" stroke="#3a2a18" stroke-width="1.6" />
+              <path d="M29 46c0-2 5-3 11-3s11 1 11 3v56H29z" fill="url(#cire)" />
+              <path d="M46 46c2 4 2 9 0 12" fill="none" stroke="#fff6dd" stroke-opacity=".7" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M18 104h44l-4 8H22z" fill="#6b4f2c" /><ellipse cx="40" cy="104" rx="22" ry="3.5" fill="#8a6a3c" />
+            </svg>
+            <h2>{salut}</h2>
+            <p class="sous-titre">Que veux-tu apprendre {moment} ? La chandelle est allumée.</p>
+            {#if data.dues || precedente}
+              <div class="suggestions">
+                {#if data.dues}
+                  <button class="suggestion forge" onclick={() => envoyer('Forge.', [])}>
+                    <span class="ic"><Icone nom="forge" taille={20} /></span>
+                    <span class="txt"><strong>Forger {data.dues} notion{data.dues > 1 ? 's' : ''}</strong><small>{data.dues > 1 ? 'Elles attendent' : 'Elle attend'} d’être éprouvée{data.dues > 1 ? 's' : ''}</small></span>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                {/if}
+                {#if precedente}
+                  <a class="suggestion" href="/salle/{precedente.id}">
+                    <span class="ic"><Icone nom="salle" taille={20} /></span>
+                    <span class="txt"><strong>Reprendre « {precedente.titre} »</strong><small>{dateRelative(precedente.maj)}</small></span>
+                    <span aria-hidden="true">›</span>
+                  </a>
+                {/if}
+              </div>
+            {/if}
+            <div class="departs">
+              {#each departs as d}
+                <button class="bouton" onclick={() => (d.remplir ? composeur.remplir(d.texte) : envoyer(d.texte, []))}><Icone nom={d.icone} taille={15} /> {d.libelle}</button>
+              {/each}
+            </div>
+            <p class="muet petit-texte astuce">Le bouton <strong>Épreuve</strong> donne le format « réponse · confiance · pensée brute ». Ta pensée compte plus que ta réponse.</p>
           </div>
-          <p class="muet petit-texte astuce">Le bouton <strong>Épreuve</strong> donne le format « réponse · confiance · pensée brute ». Ta pensée compte plus que ta réponse.</p>
-        </div>
-      {/if}
-      {#each messages as m (m.id)}
-        <Message {m} titres={data.titres} {existants} />
-      {/each}
-      {#if direct}
-        <Message
-          m={{ role: 'assistant', contenu: direct.contenu, outils: [], pieces: [], statut: 'ok', cree: '' }}
-          titres={data.titres}
-          {existants}
-          enDirect
-          outilsDirect={direct.outils}
-          commentaires={direct.commentaires}
-          reflechit={direct.reflechit}
-        />
-      {/if}
-    </div>
-
-    <div class="bas" class:replie onfocusin={() => ((saisieActive = true), (replie = false))} onfocusout={() => (saisieActive = false)}>
-      {#if replie}
-        <button class="reprendre" onclick={allerEnBas}>
-          <Icone nom="crayon" taille={15} />
-          {qcm ? 'Répondre au QCM' : composeur?.brouillon() ? 'Reprendre ton brouillon' : 'Répondre'}
-          <span aria-hidden="true">↓</span>
-        </button>
-      {:else if !enBas && messages.length}
-        <button class="vers-bas" onclick={allerEnBas} aria-label="Aller au dernier message">↓</button>
-      {/if}
-      {#if qcm}
-        <div class="qcm">
-          {#if qcmEvt?.question}<p class="q">{qcmEvt.question}</p>{/if}
-          <div class="options" role="radiogroup" aria-label="Choix de réponse">
-            {#each qcm as o}
-              <button class="option" role="radio" aria-checked={lettre === o.lettre} class:on={lettre === o.lettre} onclick={() => { epreuve = true; lettre = lettre === o.lettre ? '' : o.lettre; if (!mobile) composeur.focus(); }}>
+        {/if}
+        {#each messages as m (m.id)}
+          <Message {m} titres={data.titres} {existants} onouvrir={afficher} />
+        {/each}
+        {#if direct}
+          <Message
+            m={{ role: 'assistant', contenu: direct.contenu, outils: [], pieces: [], statut: 'ok', cree: '', extras: direct.extras }}
+            titres={data.titres}
+            {existants}
+            enDirect
+            outilsDirect={direct.outils}
+            commentaires={direct.commentaires}
+            reflechit={direct.reflechit}
+            onouvrir={afficher}
+          />
+        {/if}
+        {#if qcm}
+          <div class="qcm" role="radiogroup" aria-label="Choix de réponse">
+            {#if questionQcm}<p class="q">{@html rendreLigne(questionQcm)}</p>{/if}
+            {#each qcm.options as o}
+              <button class="option" role="radio" aria-checked={lettre === o.lettre} class:on={lettre === o.lettre} onclick={() => choisir(o.lettre)}>
                 <strong>{o.lettre}</strong> <span>{@html rendreLigne(o.texte)}</span>
               </button>
             {/each}
+            <p class="consigne muet">
+              {#if lettre}Bien. {qcm.confiance ? 'Règle ta confiance, ' : ''}écris ta pensée brute en dessous, puis envoie.{:else}Choisis une réponse{qcm.confiance ? ', puis dis à quel point tu en es sûr' : ''}.{/if}
+            </p>
+          </div>
+        {/if}
+      </div>
+    </div>
+
+    <div class="bas" class:replie bind:this={bas}>
+      {#if replie}
+        <button class="reprendre" onclick={() => allerEnBas(true)}>
+          <Icone nom="crayon" taille={15} />
+          {qcm ? 'Répondre au QCM' : composeur?.brouillon() ? 'Reprendre ton brouillon' : enCours ? 'Merlin écrit…' : 'Répondre'}
+          <span aria-hidden="true">↓</span>
+        </button>
+      {:else if !enBas && messages.length}
+        <button class="vers-bas" onclick={() => allerEnBas()} aria-label="Aller au dernier message">↓</button>
+      {/if}
+      {#if convActive}
+        <div class="conversation" data-etat={etatConv} style="--niveau: {niveauConv.toFixed(2)}" role="status" aria-live="polite">
+          <button class="orbe" onclick={toucherOrbe} aria-label={etatConv === 'parole' || etatConv === 'reflexion' ? 'Interrompre Merlin' : LIBELLES[etatConv][0]}>
+            <span class="coeur"></span>
+          </button>
+          <div class="conv-texte">
+            <strong>{LIBELLES[etatConv][0]}</strong>
+            {#if LIBELLES[etatConv][1]}<span>{LIBELLES[etatConv][1]}</span>{/if}
+          </div>
+          <div class="conv-actions">
+            {#if voixListe.length > 1}
+              <select class="choix-voix" value={voixChoisie} onchange={(e) => changerVoix((e.target as HTMLSelectElement).value)} aria-label="Voix de Merlin" title="Voix de Merlin">
+                {#each voixListe as v}<option value={v.id}>{v.id[0].toUpperCase() + v.id.slice(1)}</option>{/each}
+              </select>
+            {/if}
+            <button class="bouton petit" onclick={() => conv.basculerPause()} aria-label={etatConv === 'pause' ? 'Reprendre' : 'Pause'}>
+              <Icone nom={etatConv === 'pause' ? 'jouer' : 'pause'} taille={14} /> <span class="lib">{etatConv === 'pause' ? 'Reprendre' : 'Pause'}</span>
+            </button>
+            <button class="bouton petit" onclick={terminerConversation} aria-label="Terminer la conversation">
+              <Icone nom="fermer" taille={14} /> <span class="lib">Terminer</span>
+            </button>
           </div>
         </div>
       {/if}
-      <Composeur bind:this={composeur} {enCours} {qcm} confiance={!sansConfiance} bind:epreuve bind:lettre onenvoyer={envoyer} onstop={arreter} />
+      <div class="composeur-boite" hidden={convActive}>
+        <Composeur
+          bind:this={composeur}
+          {enCours}
+          qcm={qcm?.options ?? null}
+          confiance={qcm ? qcm.confiance : true}
+          dicteeServeur={data.dicteeServeur}
+          bind:epreuve
+          bind:lettre
+          onenvoyer={(t, p) => envoyer(t, p)}
+          onstop={arreter}
+          onconversation={data.dicteeServeur && conv.disponible ? demarrerConversation : undefined}
+        />
+      </div>
     </div>
   </section>
 
   {#if panneauOuvert && cibles.length}
-    {#if mobile}<div class="voile voile-panneau" role="presentation" onclick={fermerPanneau}></div>{/if}
-    <div class="cote-panneau" bind:this={feuillePanneau}>
-      <span
-        class="poignee"
-        aria-hidden="true"
-        use:glisserPourFermer={{ sens: 'bas', fermer: fermerPanneau, feuille: () => feuillePanneau, actif: () => mobile }}
-      ></span>
-      <Panneau bind:cibles bind:actif={cibleActive} titres={data.titres} onfermer={fermerPanneau} />
+    {#if !mobile}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="poignee-largeur" onpointerdown={redimensionner} title="Glisser pour élargir" aria-hidden="true"></div>
+    {/if}
+    <div class="cote-panneau" class:plein-ecran={mobile}>
+      <Panneau bind:cibles bind:actif={cibleActive} titres={data.titres} onfermer={fermerPanneau} plein={mobile} />
     </div>
   {/if}
 </div>
 
 <style>
   .salle {
+    position: relative;
     display: grid;
     grid-template-columns: 260px minmax(0, 1fr);
     height: 100dvh;
   }
   .salle.avec-panneau {
-    grid-template-columns: 260px minmax(360px, 1fr) minmax(380px, 46%);
+    grid-template-columns: 260px minmax(340px, 1fr) 0 minmax(340px, var(--l-panneau));
   }
 
   /* ─── Liste des séances ─── */
@@ -562,7 +887,8 @@
     justify-content: center;
   }
   .aide {
-    margin: 0 0.3rem 0.3rem;
+    margin: auto 0.3rem 0;
+    padding-top: 0.8rem;
     font-size: 0.8rem;
     font-style: italic;
   }
@@ -620,7 +946,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .salle.seances-reduites.avec-panneau {
-    grid-template-columns: minmax(360px, 1fr) minmax(380px, 46%);
+    grid-template-columns: minmax(340px, 1fr) 0 minmax(340px, var(--l-panneau));
   }
   .salle.seances-reduites .seances:not(.ouverte) {
     display: none;
@@ -646,6 +972,10 @@
     flex-direction: column;
     min-height: 0;
     min-width: 0;
+  }
+  .tete {
+    flex-shrink: 0;
+    z-index: 5;
   }
   .entete {
     display: flex;
@@ -681,6 +1011,27 @@
     color: var(--accent-encre);
     border-color: var(--accent);
   }
+  .montre-btn {
+    position: relative;
+    margin-right: 0.2rem;
+  }
+  .montre-btn.nouveau::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--fond), 0 0 10px var(--accent);
+    animation: pulse-point 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse-point {
+    50% {
+      transform: scale(1.35);
+    }
+  }
   .mobile {
     display: none;
   }
@@ -691,7 +1042,7 @@
     padding: 0.4rem 1rem;
     border-bottom: 1px solid var(--bord);
     font-size: 0.88rem;
-    background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+    background: color-mix(in srgb, var(--surface-2) 92%, var(--fond));
   }
   .etape {
     color: var(--accent-encre);
@@ -722,18 +1073,24 @@
   }
   .fil {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior-y: contain;
-    padding: 1.4rem 1rem 1rem;
+    -webkit-overflow-scrolling: touch;
+    padding: 1.4rem 1rem calc(var(--h-bas) + 1rem);
+    scroll-padding-bottom: var(--h-bas);
+  }
+  .contenu-fil {
     display: flex;
     flex-direction: column;
     gap: 1.3rem;
+    min-height: 100%;
   }
 
   /* ─── Accueil d'une séance vide ─── */
   .accueil {
     margin: auto;
-    max-width: 560px;
+    max-width: 580px;
     text-align: center;
     display: flex;
     flex-direction: column;
@@ -769,11 +1126,72 @@
   }
   .accueil h2 {
     margin: 0.5rem 0 0;
-    font-size: 1.7rem;
+    font-size: 1.8rem;
     text-wrap: balance;
   }
   .accueil p {
     margin: 0;
+  }
+  .sous-titre {
+    color: var(--encre-2);
+    font-style: italic;
+  }
+  .suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    width: 100%;
+    max-width: 440px;
+    margin-top: 1.1rem;
+  }
+  .suggestion {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.6rem 0.9rem 0.6rem 0.6rem;
+    border: 1px solid var(--bord-fort);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--ombre);
+    color: var(--encre);
+    text-decoration: none;
+    text-align: left;
+    cursor: pointer;
+    font-size: 1rem;
+  }
+  .suggestion:hover {
+    border-color: var(--accent);
+  }
+  .suggestion .ic {
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: var(--accent-doux);
+    color: var(--accent-encre);
+  }
+  .suggestion.forge .ic {
+    background: var(--accent);
+    color: var(--sur-accent);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .suggestion .txt {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    line-height: 1.25;
+  }
+  .suggestion strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .suggestion small {
+    color: var(--encre-3);
+    font-size: 0.82rem;
   }
   .departs {
     display: flex;
@@ -786,27 +1204,220 @@
     border-radius: 999px;
     background: color-mix(in srgb, var(--surface) 80%, transparent);
   }
+  .departs .bouton :global(svg) {
+    color: var(--accent);
+  }
   .astuce {
     font-style: italic;
     max-width: 30rem;
     text-wrap: balance;
   }
 
-  /* ─── Bas : QCM et composeur ─── */
-  .bas {
-    position: relative;
-    padding: 0.5rem 1rem calc(0.8rem + env(safe-area-inset-bottom));
-    max-width: 820px;
+  /* ─── QCM, dans le fil, sous la question de Merlin ─── */
+  .qcm {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    max-width: 780px;
     width: 100%;
+    margin: -0.4rem auto 0;
+    padding-left: calc(32px + 0.75rem);
+    animation: apparait 0.25s ease-out;
+  }
+  .qcm .q {
+    margin: 0 0 0.2rem;
+    font-weight: 600;
+  }
+  .option {
+    display: flex;
+    gap: 0.7rem;
+    align-items: center;
+    text-align: left;
+    padding: 0.6rem 0.85rem;
+    min-height: 3rem;
+    border: 1px solid var(--bord-fort);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: var(--ombre);
+    cursor: pointer;
+    font-size: 1rem;
+    line-height: 1.35;
+    color: var(--encre);
+    transition: border-color 0.15s, background 0.15s, transform 0.1s;
+  }
+  .option:hover {
+    border-color: var(--accent);
+  }
+  .option:active {
+    transform: scale(0.99);
+  }
+  .option.on {
+    background: var(--accent-doux);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent) inset, 0 0 18px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .option strong {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--bord);
+    font-family: var(--police-titre);
+    font-weight: 400;
+    font-size: 1.15rem;
+    color: var(--accent-encre);
+  }
+  .option.on strong {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--sur-accent);
+  }
+  .consigne {
+    margin: 0.15rem 0 0;
+    font-size: 0.88rem;
+    font-style: italic;
+  }
+
+  /* ─── Bas : la zone de saisie flotte au-dessus du fil ─── */
+  .bas {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 4;
+    padding: 1.2rem 1rem calc(0.8rem + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--fond) 62%, color-mix(in srgb, var(--fond) 0%, transparent));
+    pointer-events: none;
+  }
+  .bas > :global(*) {
+    pointer-events: auto;
+  }
+  /* Conversation vocale : un cercle qui respire avec la voix, l'état en clair, et deux boutons */
+  .conversation {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid var(--bord-fort);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: var(--ombre-forte);
+  }
+  .orbe {
+    position: relative;
+    flex: none;
+    width: 3.2rem;
+    height: 3.2rem;
+    border: none;
+    border-radius: 50%;
+    background: var(--accent-doux);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .orbe::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0.25;
+    transform: scale(calc(1 + var(--niveau, 0) * 0.45));
+    transition: transform 0.08s linear;
+  }
+  .coeur {
+    position: relative;
+    width: 1.4rem;
+    height: 1.4rem;
+    border-radius: 50%;
+    background: var(--accent);
+    transform: scale(calc(0.85 + var(--niveau, 0) * 0.5));
+    transition: transform 0.08s linear;
+  }
+  .conversation[data-etat='reflexion'] .coeur,
+  .conversation[data-etat='transcription'] .coeur {
+    animation: pense 1.1s ease-in-out infinite;
+  }
+  .conversation[data-etat='parole'] .coeur {
+    border-radius: 30%;
+    animation: parle 0.6s ease-in-out infinite alternate;
+  }
+  .conversation[data-etat='pause'] .orbe {
+    filter: grayscale(1);
+    opacity: 0.6;
+  }
+  @keyframes pense {
+    50% {
+      transform: scale(0.6);
+      opacity: 0.6;
+    }
+  }
+  @keyframes parle {
+    to {
+      transform: scale(1.12) rotate(45deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .coeur,
+    .orbe::before {
+      animation: none !important;
+      transition: none;
+    }
+  }
+  .conv-texte {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+  }
+  .conv-texte span {
+    font-size: 0.85rem;
+    opacity: 0.7;
+  }
+  .conv-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .choix-voix {
+    max-width: 7.5rem;
+    padding: 0.3rem 0.4rem;
+    border: 1px solid var(--bord);
+    border-radius: var(--r-petit);
+    background: var(--fond);
+    color: var(--encre);
+    font: inherit;
+    font-size: 0.85rem;
+  }
+  @media (max-width: 640px) {
+    .conversation {
+      border-radius: var(--r);
+      gap: 0.7rem;
+    }
+    .conv-texte span {
+      display: none;
+    }
+    .conv-actions .lib {
+      display: none;
+    }
+  }
+  .composeur-boite {
+    max-width: 820px;
     margin: 0 auto;
   }
-  /* En lisant plus haut : saisie et QCM repliés en une pastille */
+  /* En lisant plus haut : la saisie se replie en une pastille */
   .bas.replie {
-    padding-top: 0.3rem;
-    padding-bottom: calc(0.4rem + env(safe-area-inset-bottom));
+    padding-top: 0.5rem;
+    padding-bottom: calc(0.6rem + env(safe-area-inset-bottom));
+    background: none;
   }
-  .bas.replie .qcm,
-  .bas.replie :global(.composeur) {
+  .bas.replie .composeur-boite {
     display: none;
   }
   .reprendre {
@@ -815,14 +1426,14 @@
     gap: 0.5rem;
     margin: 0 auto;
     padding: 0.5rem 1.1rem;
-    min-height: 2.6rem;
+    min-height: 2.7rem;
     border: 1px solid var(--bord-fort);
     border-radius: 999px;
     background: var(--surface);
-    color: var(--encre-2);
-    box-shadow: var(--ombre);
+    color: var(--encre);
+    box-shadow: var(--ombre-forte);
     cursor: pointer;
-    font-size: 0.95rem;
+    font-size: 0.98rem;
     animation: apparait 0.15s ease-out;
   }
   .reprendre :global(svg) {
@@ -830,7 +1441,7 @@
   }
   .vers-bas {
     position: absolute;
-    top: -3rem;
+    top: -1.6rem;
     left: 50%;
     transform: translateX(-50%);
     width: 2.5rem;
@@ -845,51 +1456,49 @@
     animation: apparait 0.2s;
     z-index: 2;
   }
-  .qcm {
-    margin-bottom: 0.5rem;
-  }
-  .qcm .q {
-    margin: 0 0 0.35rem;
-    font-weight: 600;
-  }
-  .options {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 0.35rem;
-  }
-  .option {
-    display: flex;
-    gap: 0.55rem;
-    align-items: baseline;
-    text-align: left;
-    padding: 0.4rem 0.7rem;
-    border: 1px solid var(--bord-fort);
-    border-radius: 10px;
-    background: var(--surface);
-    cursor: pointer;
-    font-size: 0.95rem;
-    line-height: 1.3;
-  }
-  .option:hover {
-    border-color: var(--accent);
-  }
-  .option.on {
-    background: var(--accent-doux);
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent) inset;
-  }
-  .option strong {
-    font-family: var(--police-titre);
-    font-weight: 400;
-    font-size: 1.15rem;
-    color: var(--accent-encre);
-  }
+
+  /* ─── Panneau ─── */
   .cote-panneau {
     min-height: 0;
     min-width: 0;
+    animation: glisse-droite 0.2s ease-out;
   }
-  .cote-panneau .poignee {
-    display: none;
+  @keyframes glisse-droite {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+  }
+  .poignee-largeur {
+    position: relative;
+    z-index: 6;
+    width: 0;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .poignee-largeur::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -5px;
+    width: 10px;
+  }
+  .poignee-largeur::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -3px;
+    width: 6px;
+    height: 44px;
+    margin-top: -22px;
+    border-radius: 3px;
+    background: var(--bord-fort);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .poignee-largeur:hover::after {
+    opacity: 1;
   }
 
   /* ─── Colonne des séances en tiroir (quand elle n'a pas la place) ─── */
@@ -915,7 +1524,7 @@
   @media (max-width: 1700px) {
     .salle.avec-panneau,
     .salle.seances-reduites.avec-panneau {
-      grid-template-columns: minmax(0, 1fr) minmax(360px, 50%);
+      grid-template-columns: minmax(0, 1fr) 0 minmax(340px, var(--l-panneau));
     }
     .salle.avec-panneau .seances:not(.ouverte) {
       display: none;
@@ -927,32 +1536,16 @@
 
   /* ─── Téléphone ─── */
   @media (max-width: 860px) {
+    /* La Salle occupe exactement la partie visible de l'écran (clavier compris) : seul le fil défile. */
     .salle,
     .salle.avec-panneau,
     .salle.seances-reduites.avec-panneau {
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: calc(var(--vv-haut, 0px) + env(safe-area-inset-top));
+      height: calc(var(--vh-visible, 100dvh) - var(--bas-mobile) - env(safe-area-inset-top));
       grid-template-columns: minmax(0, 1fr);
-      height: auto;
-      min-height: calc(100dvh - var(--bas-mobile));
-    }
-    /* La page défile : en-tête collé en haut, saisie collée en bas, toute la surface pour la conversation */
-    .chat {
-      min-height: inherit;
-    }
-    .tete {
-      position: sticky;
-      top: 0;
-      z-index: 5;
-      background: var(--fond);
-    }
-    .fil {
-      overflow: visible;
-      flex: 1 0 auto;
-    }
-    .bas {
-      position: sticky;
-      bottom: var(--bas-mobile);
-      z-index: 4;
-      background: linear-gradient(to top, var(--fond) 75%, color-mix(in srgb, var(--fond) 0%, transparent));
     }
     .mobile {
       display: inline-flex;
@@ -983,75 +1576,35 @@
       flex-basis: 64px;
     }
     .fil {
-      padding: 1rem 0.8rem 0.8rem;
+      padding: 1rem 0.8rem calc(var(--h-bas) + 0.6rem);
+    }
+    .contenu-fil {
       gap: 1.1rem;
     }
     .accueil h2 {
-      font-size: 1.45rem;
+      font-size: 1.5rem;
     }
-    .bas {
-      padding: 0.35rem 0.5rem 0.5rem;
-    }
-    :global(:root[data-saisie]) .bas {
-      padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
-    }
-    /* QCM : une rangée qui défile, pour ne pas écraser la conversation */
-    .options {
-      display: flex;
-      overflow-x: auto;
-      scrollbar-width: none;
-      overscroll-behavior-x: contain;
-      scroll-snap-type: x proximity;
-      margin: 0 -0.5rem;
-      padding: 0 0.5rem 0.1rem;
-    }
-    .options::-webkit-scrollbar {
-      display: none;
+    .qcm {
+      padding-left: 0;
     }
     .option {
-      flex: 0 0 auto;
-      max-width: 72vw;
-      min-height: 2.6rem;
-      align-items: center;
-      scroll-snap-align: start;
+      font-size: 0.98rem;
     }
-    .option span {
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
+    .bas {
+      padding: 0.9rem 0.5rem 0.5rem;
     }
-    .qcm .q {
-      font-size: 0.92rem;
-    }
-    /* Le panneau devient une feuille qui monte du bas ; on la referme en la glissant vers le bas. */
-    .cote-panneau {
+    /* Le panneau devient un écran entier (simulation, notion…), refermé par « ‹ Conversation » ou le geste retour. */
+    .cote-panneau.plein-ecran {
       position: fixed;
-      z-index: 37;
-      left: 0;
-      right: 0;
-      bottom: var(--bas-mobile);
-      top: calc(env(safe-area-inset-top) + 2.2rem);
+      z-index: 45;
+      inset: 0 0 var(--bas-mobile) 0;
       display: flex;
       flex-direction: column;
       background: var(--surface);
-      border-radius: 18px 18px 0 0;
-      border-top: 1px solid var(--bord-fort);
-      box-shadow: var(--ombre-forte);
-      overflow: hidden;
-      animation: monte 0.25s ease-out;
-    }
-    .cote-panneau .poignee {
-      display: block;
-      flex-shrink: 0;
+      animation: monte 0.22s ease-out;
     }
     .cote-panneau :global(.panneau) {
       flex: 1;
-      border-left: none;
-    }
-    .voile-panneau {
-      z-index: 36;
     }
   }
 </style>

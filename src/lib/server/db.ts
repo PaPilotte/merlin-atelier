@@ -39,10 +39,30 @@ export function db(): Database.Database {
       id INTEGER PRIMARY KEY AUTOINCREMENT, titre TEXT NOT NULL, message TEXT NOT NULL,
       niveau TEXT NOT NULL DEFAULT 'info', cree TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0
     );
+    -- Réglages de l'interface (pastilles vues, préférences), partagés entre appareils.
+    CREATE TABLE IF NOT EXISTS reglages (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
     CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(
       genre UNINDEXED, ref UNINDEXED, titre, contenu, tokenize = 'unicode61 remove_diacritics 2'
     );
   `);
+  // Migrations douces
+  const colonnes = (d.prepare('PRAGMA table_info(messages)').all() as { name: string }[]).map((c) => c.name);
+  // Ce que Merlin a montré pendant ce tour (QCM, simulations, notions, progression) : survit au rechargement.
+  if (!colonnes.includes('extras')) d.exec("ALTER TABLE messages ADD COLUMN extras TEXT NOT NULL DEFAULT '{}'");
   g.__atelierDb = d;
   return d;
+}
+
+export function lireReglage<T>(cle: string, defaut: T): T {
+  const r = db().prepare('SELECT valeur FROM reglages WHERE cle = ?').get(cle) as { valeur: string } | undefined;
+  if (!r) return defaut;
+  try {
+    return JSON.parse(r.valeur) as T;
+  } catch {
+    return defaut;
+  }
+}
+
+export function ecrireReglage(cle: string, valeur: unknown) {
+  db().prepare('INSERT INTO reglages (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur').run(cle, JSON.stringify(valeur));
 }

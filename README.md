@@ -71,12 +71,22 @@ absentes de la carte.
 - Le streaming de la réponse, avec les outils utilisés (Moodle, lecture, grimoire…) en puces repliables.
 - Le **mode Épreuve** : lettre A–E, curseur de confiance, pensée brute. Le message part au format
   `B · 70% · pensée`, celui des skills.
-- Les **QCM** sont détectés dans le texte de Merlin (ou envoyés par `mcp_atelier_qcm`) et deviennent
-  cliquables.
+- Les **QCM** apparaissent dans le fil, sous la question, en grandes options à toucher. Ceux de
+  `mcp_atelier_qcm` sont rattachés au message (ils reviennent après un rechargement ou un téléphone
+  verrouillé) ; ceux écrits dans le texte sont reconnus sous bien des formes (`A.`, `B)`, `(c)`, `**D.**`,
+  `E —`…).
+- Ce que Merlin **montre** (simulation, notion, pièce) laisse une **carte** dans son message : un toucher la
+  rouvre. Sur ordinateur, le panneau s'ouvre à côté et s'élargit à la souris ; sur téléphone, il s'ouvre en
+  plein écran (« ‹ Conversation » ou le geste retour pour revenir), sans couper la lecture pendant que Merlin écrit.
+- **Lecture sans encombrement** : remonter dans la conversation (molette, doigt) replie la zone de saisie en
+  une pastille « Répondre ↓ » ; revenir en bas la redéplie. Une séance s'ouvre toujours sur le dernier message.
 - La **barre 📍** est lue dans les messages de Merlin.
 - Les **pièces jointes** se glissent, se collent ou se photographient. Les photos sont envoyées au modèle
   (réduites, orientation corrigée), les PDF et le code par leur chemin et leur texte extrait.
-- **Dictée** vocale (fr-CA, si le navigateur la propose).
+- **Voix de Merlin** (100 % locale, sur le processeur, gratuite) : la **dictée** (bouton micro) et la
+  **conversation vocale** (bouton ondes) : on parle, Merlin répond à voix haute phrase par phrase, et on
+  peut lui couper la parole. Voir « La voix de Merlin » plus bas. Sans elle, la dictée retombe sur la
+  reconnaissance du navigateur (fr-CA).
 - Un **panneau latéral** affiche ce que Merlin montre. Les `[[notions]]` cliquées dans le chat s'y ouvrent aussi.
 - Une séance = une session Hermes : *Nouvelle séance* à chaque sujet, pour que Merlin relise sa mémoire à jour.
   Les séances se cherchent (titre et contenu). **Effacer une séance l'efface aussi chez Hermes** (session et
@@ -147,6 +157,37 @@ Hermes : il affiche les trois ajouts à faire.
 
 Conseillé : `git init ~/grimoire` (l'Atelier commite tes modifications ; Merlin peut faire de même) et
 `sudo loginctl enable-linger pat`.
+
+### La voix de Merlin (conseillé)
+
+Un petit serveur local (`voix/`) donne des oreilles et une voix à Merlin, sans GPU ni abonnement :
+
+| | Modèle | Sur 4 cœurs | Mémoire |
+|---|---|---|---|
+| Oreilles | NVIDIA Parakeet TDT 0.6B v3 (int8, via onnx-asr) | ~0,4 s par phrase dite | ~1,3 Go |
+| Voix | Kyutai Pocket TTS, modèle français (secours : Piper) | premier son en ~0,2 s | ~1,5 Go |
+
+```bash
+~/merlin-atelier/voix/installer.sh      # ~5 min, ~3 Go de disque ; ajoute VOIX_URL à .env et relance l'Atelier
+```
+
+- **Dictée** (micro) : on parle, on touche « Terminer », le texte arrive — dans tous les navigateurs.
+- **Conversation** (ondes) : on parle ; une pause d'environ 0,8 s passe la parole à Merlin, qui répond
+  court, à l'oral, phrase par phrase. Parler par-dessus (ou toucher le cercle) l'interrompt. Le choix de la
+  voix (Estelle, Marius, Jean…) est dans la barre de conversation. Écouteurs conseillés sur haut-parleur fort.
+- Le serveur n'écoute que sur `127.0.0.1:8662` ; son API est compatible OpenAI (`/v1/audio/transcriptions`,
+  `/v1/audio/speech`), donc **Hermes peut l'utiliser aussi** (messages vocaux Telegram) : voir `voix/README.md`.
+- Journal : `journalctl --user -u merlin-voix -f` ; réglages : `voix/voix.env`.
+
+Plan B sans le serveur vocal : `TRANSCRIPTION_COMMAND` (faster-whisper, `deploy/transcrire.py`) ou
+`TRANSCRIPTION_URL` (toute API compatible OpenAI) dans `.env` — dictée seulement ; la conversation
+utilise alors la voix du navigateur.
+
+### Pastille du grimoire
+
+La pastille rouge compte les notions **arrivées à échéance depuis ta dernière visite** : ouvrir le Grimoire ou
+le Tableau l'éteint. Dans le Tableau (carte « À forger ») ou le menu « Plus » du téléphone, tu peux choisir
+« toutes » (l'ancien comportement) ou « aucune ».
 
 ### Mise à jour
 

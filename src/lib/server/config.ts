@@ -61,6 +61,28 @@ export const config = {
   get gitAutocommit() {
     return (env.GIT_AUTOCOMMIT ?? 'true') !== 'false';
   },
+  /** Prénom de l'apprenti, pour que l'Atelier s'adresse à lui */
+  get prenom() {
+    return (env.APPRENTI_PRENOM || 'Pat').trim();
+  },
+  /** Serveur vocal local (voix/serveur.py : Parakeet + Pocket TTS). Prioritaire sur TRANSCRIPTION_* */
+  get voixUrl() {
+    return (env.VOIX_URL || '').replace(/\/+$/, '');
+  },
+  /** Plan B — transcription de la dictée : API compatible OpenAI (/v1/audio/transcriptions)… */
+  get transcriptionUrl() {
+    return (env.TRANSCRIPTION_URL || '').replace(/\/+$/, '');
+  },
+  get transcriptionKey() {
+    return env.TRANSCRIPTION_KEY || '';
+  },
+  get transcriptionModel() {
+    return env.TRANSCRIPTION_MODEL || 'whisper-1';
+  },
+  /** … ou une commande locale qui reçoit le chemin du fichier audio et écrit le texte (ex. faster-whisper) */
+  get transcriptionCommande() {
+    return env.TRANSCRIPTION_COMMAND || '';
+  },
   get uploadMax() {
     return Number(env.UPLOAD_MAX_MB || 40) * 1024 * 1024;
   }

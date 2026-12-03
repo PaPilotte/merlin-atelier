@@ -6,7 +6,13 @@
   import { api, taille } from '#lib/client/api.ts';
   import type { Cible, Depot, Notion, Simulation } from '#lib/shared/types.ts';
 
-  let { cibles = $bindable([]), actif = $bindable(0), titres, onfermer }: { cibles: Cible[]; actif: number; titres: Record<string, string>; onfermer: () => void } = $props();
+  let {
+    cibles = $bindable([]),
+    actif = $bindable(0),
+    titres,
+    onfermer,
+    plein = false
+  }: { cibles: Cible[]; actif: number; titres: Record<string, string>; onfermer: () => void; /** plein écran (téléphone) */ plein?: boolean } = $props();
   const cible = $derived(cibles[actif]);
 
   type Contenu =
@@ -19,7 +25,15 @@
   let noms = $state<Record<string, string>>({});
 
   const libelle = (c: Cible) =>
-    c.genre === 'markdown' ? c.titre || 'Note' : c.genre === 'notion' ? titres[c.slug] ?? c.slug : c.genre === 'depot' ? 'Pièce' : c.genre === 'seance' ? c.slug : noms[c.slug] ?? c.slug;
+    c.genre === 'markdown'
+      ? c.titre || 'Note'
+      : c.genre === 'notion'
+        ? titres[c.slug] ?? c.slug
+        : c.genre === 'depot'
+          ? c.titre || 'Pièce'
+          : c.genre === 'seance'
+            ? c.slug
+            : noms[c.slug] ?? c.titre ?? c.slug;
   const icone = (c: Cible) => ({ simulation: 'simulation', notion: 'grimoire', depot: 'fichier', seance: 'histoire', markdown: 'liste' })[c.genre];
 
   $effect(() => {
@@ -48,13 +62,16 @@
   const existants = $derived(new Set(Object.keys(titres)));
 </script>
 
-<aside class="panneau">
+<aside class="panneau" class:plein>
   <div class="onglets-p">
+    {#if plein}
+      <button class="retour" onclick={onfermer} aria-label="Revenir à la conversation"><span aria-hidden="true">‹</span> Conversation</button>
+    {/if}
     {#each cibles as c, i}
       <button class:actif={i === actif} onclick={() => (actif = i)} title={libelle(c)}><Icone nom={icone(c)} taille={14} /><span>{libelle(c)}</span></button>
     {/each}
     <span class="espace"></span>
-    <button class="fermer" onclick={onfermer} aria-label="Fermer le panneau"><Icone nom="fermer" taille={16} /></button>
+    {#if !plein}<button class="fermer" onclick={onfermer} aria-label="Fermer le panneau" title="Fermer le panneau"><Icone nom="fermer" taille={16} /></button>{/if}
   </div>
   <div class="contenu">
     {#if !contenu}
@@ -131,6 +148,28 @@
     background: var(--surface);
     color: var(--encre-2);
   }
+  .retour {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    flex-shrink: 0;
+    font-weight: 600;
+    color: var(--accent-encre) !important;
+    background: var(--surface) !important;
+    max-width: none !important;
+  }
+  .retour span {
+    font-size: 1.4rem;
+    line-height: 1;
+  }
+  .plein .onglets-p {
+    padding: calc(0.4rem + env(safe-area-inset-top)) 0.4rem 0.4rem;
+    background: var(--surface);
+  }
+  .plein {
+    border-left: none;
+    background: var(--surface);
+  }
   .contenu {
     flex: 1;
     overflow-y: auto;
@@ -152,7 +191,29 @@
     }
   }
   @media (max-width: 860px) {
-    .contenu {
+    .retour {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    flex-shrink: 0;
+    font-weight: 600;
+    color: var(--accent-encre) !important;
+    background: var(--surface) !important;
+    max-width: none !important;
+  }
+  .retour span {
+    font-size: 1.4rem;
+    line-height: 1;
+  }
+  .plein .onglets-p {
+    padding: calc(0.4rem + env(safe-area-inset-top)) 0.4rem 0.4rem;
+    background: var(--surface);
+  }
+  .plein {
+    border-left: none;
+    background: var(--surface);
+  }
+  .contenu {
       padding: 0.8rem 0.9rem calc(1.5rem + env(safe-area-inset-bottom));
     }
     .pdf {

@@ -27,6 +27,18 @@
   });
   const maxJour = $derived(Math.max(1, ...jours.map((j) => j.n)));
 
+  async function changerPastille(v: string) {
+    await api('/api/reglages', { method: 'POST', json: { pastilleForge: v } }).catch(() => {});
+    refreshAll();
+  }
+  // Le tableau montre les notions à forger : la pastille du grimoire peut s'éteindre.
+  $effect(() => {
+    if (page.data.pastilleForge > 0 && page.data.modePastille === 'nouvelles')
+      api('/api/reglages', { method: 'POST', json: { duesVues: true } })
+        .then(() => refreshAll())
+        .catch(() => {});
+  });
+
   async function toutLu() {
     await api('/api/notifications', { method: 'POST', json: { toutLu: true } });
     direct.nonLues = 0;
@@ -81,7 +93,18 @@
 
   <div class="grille">
     <section class="carte bloc dues">
-      <h2>À forger</h2>
+      <div class="ligne">
+        <h2>À forger</h2>
+        <span class="espace"></span>
+        <label class="muet petit-texte choix-pastille" title="Pastille rouge sur l'onglet Grimoire">
+          Pastille
+          <select class="champ" value={page.data.modePastille} onchange={(e) => changerPastille((e.target as HTMLSelectElement).value)}>
+            <option value="nouvelles">nouvelles seulement</option>
+            <option value="toutes">toutes</option>
+            <option value="aucune">aucune</option>
+          </select>
+        </label>
+      </div>
       {#each r.dues.slice(0, 10) as n (n.slug)}
         <a class="notion" href="/grimoire/n/{n.slug}">
           <span class="etiquette forge forge-{n.forge}">{n.forge}</span>
@@ -168,6 +191,15 @@
 </div>
 
 <style>
+  .choix-pastille {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .choix-pastille select {
+    padding: 0.2em 0.4em;
+    font-size: 0.85rem;
+  }
   .page {
     max-width: 1180px;
     margin: 0 auto;

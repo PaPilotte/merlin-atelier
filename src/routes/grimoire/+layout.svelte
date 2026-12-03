@@ -1,5 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import { refreshAll } from '$app/navigation';
+  import { onMount } from 'svelte';
+  import { api } from '#lib/client/api.ts';
   import Icone from '#lib/components/Icone.svelte';
   let { children } = $props();
   const onglets = [
@@ -10,6 +13,14 @@
   ];
   const actif = (h: string) => (h === '/grimoire' ? page.url.pathname === '/grimoire' : page.url.pathname.startsWith(h));
   const plein = $derived(page.url.pathname === '/grimoire');
+  // Ouvrir le grimoire, c'est avoir vu les notions à forger : la pastille rouge s'éteint
+  // (jusqu'à ce qu'une nouvelle notion arrive à échéance).
+  onMount(() => {
+    if (page.data.pastilleForge > 0)
+      api('/api/reglages', { method: 'POST', json: { duesVues: true } })
+        .then(() => refreshAll())
+        .catch(() => {});
+  });
 </script>
 
 <div class="grimoire" class:plein>

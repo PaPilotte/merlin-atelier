@@ -1,0 +1,20 @@
+# Service systemd UTILISATEUR pour la voix de Merlin (installé par voix/installer.sh).
+[Unit]
+Description=Voix de Merlin (transcription Parakeet + synthèse Pocket TTS, local, CPU)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/merlin-atelier/voix
+Environment=VOIX_PORT=8662
+EnvironmentFile=-%h/merlin-atelier/voix/voix.env
+ExecStart=%h/merlin-atelier/voix/.venv/bin/python serveur.py
+Restart=on-failure
+RestartSec=5
+# Pas plus de la moitié des cœurs pour rester poli avec Hermes et l'Atelier
+Nice=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

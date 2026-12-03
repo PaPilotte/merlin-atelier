@@ -181,20 +181,62 @@ export function lirePosition(t: string): { etape: number; total: number; nom: st
   return d ? { etape: Number(d[1]), total: Number(d[2]), nom: (d[3] ?? '').replace(/[*_`]/g, '').trim() } : null;
 }
 
-/** QCM écrit dans le texte : au moins 3 lignes « A. … », « B) … » consécutives */
+/**
+ * Une ligne d'option de QCM : « A. … », « B) … », « (C) … », « D : … », « E — … », « **A.** … », « - **B)** … »,
+ * en majuscules ou minuscules. Il faut une ponctuation (ou du gras) autour de la lettre : « A est… » n'en est pas une.
+ */
+const LIGNE_QCM = /^\s*(?:[-*+•]\s+)?(\*\*|__)?(\()?([A-Fa-f])(\))?(\*\*|__)?\s*([.:]|[-–—](?=\s))?(\*\*|__)?\s+(.+?)\s*$/;
+
+function ligneQcm(l: string): { lettre: string; texte: string } | null {
+  const m = LIGNE_QCM.exec(l);
+  if (!m) return null;
+  const [, gras1, par1, lettre, par2, gras2, ponct, gras3, texte] = m;
+  const delimite = !!(par2 || ponct || (gras1 && (gras2 || gras3)));
+  if (!delimite || (par1 && !par2)) return null;
+  // une minuscule seule suivie d'un point (« a. ») est trop souvent du texte : on exige ) ou (
+  if (lettre === lettre.toLowerCase() && !par2) return null;
+  return { lettre: lettre.toUpperCase(), texte: texte.replace(/\*\*|__/g, '').trim() };
+}
+
+/**
+ * QCM écrit dans le texte : des lignes d'options consécutives (A, B, C…), les lignes vides permises.
+ * Au moins 3 options, ou 2 si elles terminent le message (vrai/faux, « lequel des deux ? »).
+ * Les blocs de code sont ignorés.
+ */
 export function lireQcm(t: string): { lettre: string; texte: string }[] | null {
-  const lignes = t.split('\n');
+  const lignes = (t ?? '').replace(/```[\s\S]*?```/g, '').split('\n');
   let meilleur: { lettre: string; texte: string }[] = [];
+  let meilleurFin = false;
   let courant: { lettre: string; texte: string }[] = [];
+  let vuQuestion = false; // une question précède : deux options suffisent alors
+  let courantQ = false;
+  const clore = (fin: boolean) => {
+    if (courant.length >= 2 && (courant.length > meilleur.length || (fin && courant.length === meilleur.length))) {
+      meilleur = courant;
+      meilleurFin = fin && courantQ;
+    }
+    courant = [];
+  };
+  let apres = 0; // lignes non vides après la dernière option
   for (const l of lignes) {
-    const m = /^\s*(?:[-*]\s*)?\**\(?([A-F])[.)]\**\s+(.+?)\s*$/.exec(l);
-    if (m && m[1].charCodeAt(0) - 65 === courant.length) courant.push({ lettre: m[1], texte: m[2].replace(/\*\*/g, '') });
-    else if (m && m[1] === 'A') courant = [{ lettre: 'A', texte: m[2] }];
-    else if (l.trim()) {
-      if (courant.length > meilleur.length) meilleur = courant;
-      courant = [];
+    const o = ligneQcm(l);
+    if (o && o.lettre.charCodeAt(0) - 65 === courant.length) {
+      if (!courant.length) courantQ = vuQuestion;
+      courant.push(o);
+      apres = 0;
+    } else if (o && o.lettre === 'A') {
+      clore(false);
+      courantQ = vuQuestion;
+      courant = [o];
+      apres = 0;
+    } else if (l.trim()) {
+      if (l.includes('?')) vuQuestion = true;
+      // une ligne de texte après les options : on accepte une courte question de relance (« Ta réponse ? »)
+      if (courant.length && ++apres <= 1 && l.trim().length < 140) continue;
+      clore(false);
     }
   }
-  if (courant.length > meilleur.length) meilleur = courant;
-  return meilleur.length >= 3 ? meilleur : null;
+  clore(true);
+  if (meilleur.length >= 3 || (meilleur.length === 2 && meilleurFin)) return meilleur;
+  return null;
 }
