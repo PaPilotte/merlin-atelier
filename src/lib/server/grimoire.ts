@@ -1,20 +1,24 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import matter from 'gray-matter';
 import { watch, type FSWatcher } from 'chokidar';
 import { config, dossiers, dansRacine, aujourdhui } from './config.ts';
 import { emettre } from './bus.ts';
 import { db } from './db.ts';
-import { commiter } from './git.ts';
+import { commiter, fichiersNonCommites } from './git.ts';
 import {
   analyserAccueil,
   analyserNotion,
   analyserSeance,
   anomalies,
+  appliquerResultat,
   construireGraphe,
-  resoudreur
+  resoudreur,
+  slugifier
 } from './grimoire-parse.ts';
-import type { Notion, ResumeGrimoire, SectionAccueil, Seance } from '#lib/shared/types.ts';
+import type { Brouillon, Notion, ResumeGrimoire, SectionAccueil, Seance } from '#lib/shared/types.ts';
 
 interface Etat {
   racine: string;
@@ -29,6 +33,7 @@ const g = globalThis as unknown as {
   __grimoireWatch?: FSWatcher;
   __grimoireWatchRacine?: string;
   __grimoireIdx?: NodeJS.Timeout;
+  __grimoireIntegriteIdx?: NodeJS.Timeout;
 };
 
 function lireDossier<T>(dir: string, f: (slug: string, rel: string, src: string, mtime: number) => T): T[] {
@@ -74,8 +79,34 @@ function surveiller() {
     ignored: (p) => /(^|[/\\])(\.git|node_modules)([/\\]|$)/.test(p) || /\.(tmp|swp)$|~$/.test(p),
     awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 }
   });
-  g.__grimoireWatch.on('all', (_e, p) => invalider(path.relative(config.grimoire, p)));
+  g.__grimoireWatch.on('all', (_e, p) => {
+    const rel = path.relative(config.grimoire, p);
+    invalider(rel);
+    surveillerIntegrite(rel);
+  });
   setTimeout(indexer, 50);
+}
+
+/**
+ * Signal (pas une preuve) qu'un fichier de notions/séances a changé hors du circuit d'approbation :
+ * `commiter()` tourne juste après chaque écriture légitime (ecrireFichier), donc un fichier encore
+ * sale dans git après le délai ci-dessous vient d'ailleurs — édition directe par Merlin, Obsidian,
+ * ou autre. On notifie Pat au lieu d'annuler automatiquement : il édite aussi ses .md directement
+ * (Obsidian est un accès supporté), donc un auto-annulé créerait des faux positifs destructeurs.
+ */
+function surveillerIntegrite(rel: string) {
+  if (!/^(notions|seances)[\\/]/.test(rel)) return;
+  clearTimeout(g.__grimoireIntegriteIdx);
+  g.__grimoireIntegriteIdx = setTimeout(() => void verifierIntegrite(), 900);
+}
+
+async function verifierIntegrite() {
+  if (!config.gitAutocommit) return;
+  const sales = [...(await fichiersNonCommites('notions')), ...(await fichiersNonCommites('seances'))];
+  if (!sales.length) return;
+  const message = `${sales.join(', ')} a changé sans passer par un brouillon approuvé ni l'éditeur de l'Atelier. Vérifie \`git diff\` dans ~/grimoire avant de garder ou annuler (\`git checkout -- <fichier>\`).`;
+  db().prepare('INSERT INTO notifications (titre, message, niveau, cree) VALUES (?, ?, ?, ?)').run("Écriture hors du circuit d'approbation", message, 'alerte', new Date().toISOString());
+  emettre({ type: 'notification', titre: "Écriture hors circuit", message, niveau: 'alerte' });
 }
 
 // ─── Recherche plein texte ────────────────────────────────────────────────
@@ -217,6 +248,162 @@ export async function ecrireFichier(rel: string, contenu: string, base: number |
   invalider(propre);
   await commiter(propre, message);
   return (await fsp.stat(abs)).mtimeMs;
+}
+
+// ─── Brouillons (intake dialogué) ─────────────────────────────────────────
+// Merlin ne sait QUE proposer un brouillon (creerBrouillon, via l'outil MCP notion_proposer) :
+// aucun outil ne lui permet d'écrire notions/*.md directement. Seule approuverBrouillon, déclenchée
+// par Pat depuis l'Atelier, écrit le vrai fichier — et seulement avec SON explication (edits.explicationFinale),
+// jamais explicationBrouillon telle quelle : c'est la frontière entre « Merlin a suggéré » et « Pat a compris ».
+function ligneBrouillon(r: Record<string, unknown>): Brouillon {
+  return {
+    id: r.id as string,
+    notionCible: (r.notion_cible as string) ?? null,
+    titrePropose: r.titre_propose as string,
+    type: r.type as string,
+    cours: r.cours as string,
+    explicationBrouillon: r.explication_brouillon as string,
+    explicationPat: (r.explication_pat as string) ?? null,
+    decouleDe: JSON.parse((r.decoule_de as string) || '[]'),
+    meneA: JSON.parse((r.mene_a as string) || '[]'),
+    pieges: JSON.parse((r.pieges as string) || '[]'),
+    lacunes: JSON.parse((r.lacunes as string) || '[]'),
+    statut: r.statut as Brouillon['statut'],
+    cree: r.cree as string,
+    decide: (r.decide as string) ?? null
+  };
+}
+
+export interface NouveauBrouillon {
+  notionCible?: string | null;
+  titrePropose: string;
+  type?: string;
+  cours?: string;
+  explicationBrouillon: string;
+  decouleDe?: string[][];
+  meneA?: string[];
+  pieges?: { texte: string }[];
+  lacunes?: string[];
+}
+
+export function creerBrouillon(d: NouveauBrouillon): Brouillon {
+  const id = crypto.randomBytes(5).toString('hex');
+  db()
+    .prepare(
+      `INSERT INTO brouillons (id, notion_cible, titre_propose, type, cours, explication_brouillon, decoule_de, mene_a, pieges, lacunes, cree)
+       VALUES (@id, @notion_cible, @titre_propose, @type, @cours, @explication_brouillon, @decoule_de, @mene_a, @pieges, @lacunes, @cree)`
+    )
+    .run({
+      id,
+      notion_cible: d.notionCible ?? null,
+      titre_propose: d.titrePropose,
+      type: d.type ?? 'notion',
+      cours: d.cours ?? '',
+      explication_brouillon: d.explicationBrouillon,
+      decoule_de: JSON.stringify(d.decouleDe ?? []),
+      mene_a: JSON.stringify(d.meneA ?? []),
+      pieges: JSON.stringify(d.pieges ?? []),
+      lacunes: JSON.stringify(d.lacunes ?? []),
+      cree: new Date().toISOString()
+    });
+  emettre({ type: 'notification', titre: 'Brouillon proposé', message: `Merlin propose « ${d.titrePropose} » : à écrire dans tes mots.`, niveau: 'rappel' });
+  return brouillon(id)!;
+}
+
+export function listerBrouillons(statut: Brouillon['statut'] = 'attente'): Brouillon[] {
+  return (db().prepare('SELECT * FROM brouillons WHERE statut = ? ORDER BY cree DESC').all(statut) as Record<string, unknown>[]).map(ligneBrouillon);
+}
+
+export function brouillon(id: string): Brouillon | null {
+  const r = db().prepare('SELECT * FROM brouillons WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return r ? ligneBrouillon(r) : null;
+}
+
+function corpsNotion(titre: string, explication: string, decouleDe: string[][], meneA: string[], pieges: { date?: string; contexte?: string; texte: string }[]): string {
+  const lignes = [`# ${titre}`, '', explication.trim(), ''];
+  if (decouleDe.length) {
+    lignes.push('## Découle de', '');
+    for (const groupe of decouleDe) lignes.push(groupe.map((s) => `[[${s}]]`).join(' + '));
+    lignes.push('');
+  }
+  if (meneA.length) {
+    lignes.push('## Mène à', '');
+    for (const s of meneA) lignes.push(`- [[${s}]]`);
+    lignes.push('');
+  }
+  if (pieges.length) {
+    lignes.push('## Pièges vus', '');
+    for (const p of pieges) {
+      const entete = [p.date, p.contexte].filter(Boolean).join(' · ');
+      lignes.push(`- ${entete ? `${entete} : ` : ''}${p.texte}`);
+    }
+    lignes.push('');
+  }
+  return lignes.join('\n');
+}
+
+export class BrouillonIncomplet extends Error {}
+
+export interface ApprobationBrouillon {
+  explicationFinale: string;
+  decouleDe: string[][];
+  meneA: string[];
+  pieges: { date?: string; contexte?: string; texte: string }[];
+  titre?: string;
+}
+
+/** Écrit le vrai fichier du grimoire à partir d'un brouillon approuvé par Pat. */
+export async function approuverBrouillon(id: string, edits: ApprobationBrouillon): Promise<Notion> {
+  const b = brouillon(id);
+  if (!b) throw new Error('Brouillon introuvable');
+  if (b.statut !== 'attente') throw new Error(`Brouillon déjà ${b.statut}`);
+  if (!edits.explicationFinale.trim()) throw new BrouillonIncomplet("L'explication doit venir de toi, même courte : relis ou corrige celle de Merlin, mais formule-la.");
+  const titre = edits.titre ?? b.titrePropose;
+  const slug = b.notionCible ?? slugifier(titre);
+  const existante = notion(slug);
+  const auj = aujourdhui();
+  const frontmatter = [
+    '---',
+    `type: ${b.type}`,
+    b.cours ? `cours: ${b.cours}` : null,
+    `forge: ${existante?.forge ?? 'neuve'}`,
+    existante?.derniereForge ? `derniere_forge: ${existante.derniereForge}` : null,
+    `prochaine_forge: ${existante?.prochaineForge || auj}`,
+    '---',
+    ''
+  ].filter((l): l is string => l != null);
+  const contenu = frontmatter.join('\n') + corpsNotion(titre, edits.explicationFinale, edits.decouleDe, edits.meneA, edits.pieges);
+  const rel = `notions/${slug}.md`;
+  await ecrireFichier(rel, contenu, existante?.modifie ?? null, `Brouillon approuvé par Pat : ${slug}`);
+  db().prepare("UPDATE brouillons SET statut = 'approuve', explication_pat = ?, decide = ? WHERE id = ?").run(edits.explicationFinale, new Date().toISOString(), id);
+  return notion(slug)!;
+}
+
+export function rejeterBrouillon(id: string) {
+  const b = brouillon(id);
+  if (!b) throw new Error('Brouillon introuvable');
+  if (b.statut !== 'attente') throw new Error(`Brouillon déjà ${b.statut}`);
+  db().prepare("UPDATE brouillons SET statut = 'rejete', decide = ? WHERE id = ?").run(new Date().toISOString(), id);
+}
+
+/**
+ * Enregistre un résultat RÉEL de récupération (jamais préventif) : avance ou recule l'état de
+ * forge et sa prochaine échéance (SM-2 simplifié, appliquerResultat). C'est ce qui manquait pour
+ * que la révision espacée soit réelle plutôt qu'une simple métadonnée jamais relue par un moteur.
+ */
+export async function enregistrerForge(slug: string, resultat: 'reussie' | 'aidee' | 'ratee'): Promise<Notion> {
+  const n = notion(slug);
+  if (!n) throw new Error(`Notion « ${slug} » introuvable`);
+  const { forge, prochaine } = appliquerResultat(n.forge, resultat, aujourdhui());
+  const abs = dansRacine(config.grimoire, n.chemin);
+  const source = await fsp.readFile(abs, 'utf8');
+  const parse = matter(source);
+  parse.data.forge = forge;
+  parse.data.derniere_forge = aujourdhui();
+  parse.data.prochaine_forge = prochaine;
+  const contenu = matter.stringify(parse.content, parse.data);
+  await ecrireFichier(n.chemin, contenu, n.modifie, `Forge : ${slug} → ${forge} (${resultat})`);
+  return notion(slug)!;
 }
 
 // ─── Carte du savoir (pour Merlin, via l'outil MCP carte_savoir) ──────────

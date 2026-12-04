@@ -8,7 +8,7 @@ import { emettre } from './bus.ts';
 import { db } from './db.ts';
 import { enregistrerSimulation, listerSimulations, lireSimulation } from './simulations.ts';
 import { depot, imagePourModele, listerDepots, marquerLu } from './depot.ts';
-import { carteSavoir, resume, notion } from './grimoire.ts';
+import { carteSavoir, resume, notion, creerBrouillon, enregistrerForge } from './grimoire.ts';
 import { signalerAuTour } from './hermes.ts';
 import { COMPOSANTS } from '#lib/shared/composants.ts';
 import type { Cible, Evenement } from '#lib/shared/types.ts';
@@ -151,6 +151,32 @@ async function router(req: http.IncomingMessage, url: URL): Promise<unknown> {
     const sujet = (url.searchParams.get('sujet') ?? '').slice(0, 200);
     if (!sujet.trim()) throw new Error('sujet requis');
     return carteSavoir(sujet, Math.min(4, Math.max(1, Number(url.searchParams.get('profondeur')) || 2)));
+  }
+  if (m === 'POST' && p === '/notion_proposer') {
+    const b = await corps(req);
+    if (!b.titre_propose || !String(b.titre_propose).trim()) throw new Error('titre_propose requis');
+    if (!b.explication_brouillon || !String(b.explication_brouillon).trim()) throw new Error('explication_brouillon requis');
+    if (b.notion_cible && !notion(String(b.notion_cible))) throw new Error(`notion_cible « ${b.notion_cible} » introuvable : laisse vide pour une nouvelle notion`);
+    const br = creerBrouillon({
+      notionCible: b.notion_cible ? String(b.notion_cible) : null,
+      titrePropose: String(b.titre_propose),
+      type: b.type ? String(b.type) : undefined,
+      cours: b.cours ? String(b.cours) : undefined,
+      explicationBrouillon: String(b.explication_brouillon),
+      decouleDe: Array.isArray(b.decoule_de) ? b.decoule_de : undefined,
+      meneA: Array.isArray(b.mene_a) ? b.mene_a : undefined,
+      pieges: Array.isArray(b.pieges) ? b.pieges : undefined,
+      lacunes: Array.isArray(b.lacunes) ? b.lacunes : undefined
+    });
+    montrer({ genre: 'markdown', titre: 'Brouillon à organiser', contenu: `Ouvre [[${br.titrePropose}]] dans Grimoire → Brouillons pour l'écrire dans tes mots et l'organiser sur la carte.` }, b.conversation);
+    return { id: br.id, url: lien(`/grimoire/brouillons/${br.id}`), rappel: "Ne propose pas ton explication comme si c'était la sienne : c'est à Pat de l'écrire, tu n'es qu'auditeur ensuite." };
+  }
+  if (m === 'POST' && p === '/forge_resultat') {
+    const b = await corps(req);
+    if (!['reussie', 'aidee', 'ratee'].includes(b.resultat)) throw new Error('resultat doit être reussie | aidee | ratee');
+    if (!b.slug) throw new Error('slug requis');
+    const n = await enregistrerForge(String(b.slug), b.resultat);
+    return { slug: n.slug, forge: n.forge, derniere_forge: n.derniereForge, prochaine_forge: n.prochaineForge };
   }
   if (m === 'GET' && p === '/etat') {
     const r = resume();

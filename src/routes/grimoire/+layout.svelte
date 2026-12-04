@@ -9,7 +9,8 @@
     { href: '/grimoire', libelle: 'Graphe', icone: 'graphe' },
     { href: '/grimoire/notions', libelle: 'Notions', icone: 'liste' },
     { href: '/grimoire/seances', libelle: 'Séances', icone: 'histoire' },
-    { href: '/grimoire/carte', libelle: 'Carte', icone: 'grimoire' }
+    { href: '/grimoire/carte', libelle: 'Carte', icone: 'grimoire' },
+    { href: '/grimoire/brouillons', libelle: 'Brouillons', icone: 'crayon' }
   ];
   const actif = (h: string) => (h === '/grimoire' ? page.url.pathname === '/grimoire' : page.url.pathname.startsWith(h));
   const plein = $derived(page.url.pathname === '/grimoire');
@@ -26,7 +27,10 @@
 <div class="grimoire" class:plein>
   <nav class="onglets-g" aria-label="Sections du grimoire">
     {#each onglets as o}
-      <a href={o.href} class:actif={actif(o.href)}><Icone nom={o.icone} taille={16} /> {o.libelle}</a>
+      <a href={o.href} class:actif={actif(o.href)}>
+        <Icone nom={o.icone} taille={16} /> {o.libelle}
+        {#if o.href === '/grimoire/brouillons' && page.data.brouillonsAttente > 0}<span class="pastille">{page.data.brouillonsAttente}</span>{/if}
+      </a>
     {/each}
   </nav>
   {@render children()}
@@ -68,6 +72,19 @@
   }
   .onglets-g a.actif :global(svg) {
     color: var(--accent);
+  }
+  .pastille {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.1rem;
+    height: 1.1rem;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    background: var(--f-fragile);
+    color: white;
+    font-size: 0.68rem;
+    font-weight: 700;
+    margin-left: 0.15rem;
   }
   @media (max-width: 860px) {
     .grimoire {

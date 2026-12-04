@@ -44,6 +44,26 @@ export function db(): Database.Database {
     CREATE VIRTUAL TABLE IF NOT EXISTS recherche USING fts5(
       genre UNINDEXED, ref UNINDEXED, titre, contenu, tokenize = 'unicode61 remove_diacritics 2'
     );
+    -- Brouillons de notions : Merlin ne sait QUE proposer une entrée ici (notion_proposer).
+    -- Seule l'approbation de Pat (approuverBrouillon) écrit le vrai fichier du grimoire.
+    -- explication_brouillon = la version de Merlin (jamais committée telle quelle, sert de repère) ;
+    -- explication_pat = NULL jusqu'à ce que Pat écrive/édite la sienne, qui seule part dans le fichier final.
+    CREATE TABLE IF NOT EXISTS brouillons (
+      id TEXT PRIMARY KEY,
+      notion_cible TEXT,
+      titre_propose TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'notion',
+      cours TEXT NOT NULL DEFAULT '',
+      explication_brouillon TEXT NOT NULL DEFAULT '',
+      explication_pat TEXT,
+      decoule_de TEXT NOT NULL DEFAULT '[]',
+      mene_a TEXT NOT NULL DEFAULT '[]',
+      pieges TEXT NOT NULL DEFAULT '[]',
+      lacunes TEXT NOT NULL DEFAULT '[]',
+      statut TEXT NOT NULL DEFAULT 'attente',
+      cree TEXT NOT NULL,
+      decide TEXT
+    );
   `);
   // Migrations douces
   const colonnes = (d.prepare('PRAGMA table_info(messages)').all() as { name: string }[]).map((c) => c.name);

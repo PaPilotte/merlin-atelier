@@ -81,6 +81,28 @@ export interface Simulation {
   auteur: string; // merlin | pat
 }
 
+/**
+ * Un brouillon de notion : ce que Merlin propose après avoir sondé Pat. Rien ici n'est écrit
+ * dans le grimoire — seule l'approbation de Pat (explicationPat relue/réécrite par lui,
+ * liens confirmés) produit le vrai fichier .md.
+ */
+export interface Brouillon {
+  id: string;
+  notionCible: string | null; // slug existant si on complète une notion, sinon null (nouvelle)
+  titrePropose: string;
+  type: string;
+  cours: string;
+  explicationBrouillon: string; // la version de Merlin : un repère, jamais committée telle quelle
+  explicationPat: string | null; // la version de Pat, seule committée ; null tant qu'il n'a pas écrit la sienne
+  decouleDe: string[][];
+  meneA: string[];
+  pieges: { texte: string }[];
+  lacunes: string[]; // ce que Merlin a flagué comme manquant dans l'explication de Pat
+  statut: 'attente' | 'approuve' | 'rejete';
+  cree: string;
+  decide: string | null;
+}
+
 export interface Depot {
   id: string;
   nom: string;

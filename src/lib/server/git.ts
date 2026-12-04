@@ -67,6 +67,27 @@ export async function diff(relatif: string, hash: string): Promise<string> {
   }
 }
 
+/**
+ * Fichiers modifiés sous `sousDossier` qui ne sont PAS passés par `commiter()` (donc encore
+ * sales dans l'arbre de travail). `commiter()` s'exécute juste après chaque écriture légitime
+ * (ecrireFichier), donc un fichier encore sale quelques centaines de ms plus tard a été modifié
+ * autrement (édition directe par Merlin, Obsidian, etc.) — ce n'est qu'un SIGNAL, pas une preuve :
+ * Pat édite aussi directement ses .md (Obsidian est un accès supporté), donc on notifie plutôt
+ * que d'annuler tout seul.
+ */
+export async function fichiersNonCommites(sousDossier: string): Promise<string[]> {
+  if (!estDepotGit()) return [];
+  try {
+    const out = await git(['status', '--porcelain', '--', sousDossier]);
+    return out
+      .split('\n')
+      .map((l) => l.slice(3).trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 /** Activité récente sur tout le grimoire (qui a écrit quoi). */
 export async function activite(limite = 20) {
   if (!estDepotGit()) return [];
