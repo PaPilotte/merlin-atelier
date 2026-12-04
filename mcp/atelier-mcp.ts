@@ -196,53 +196,6 @@ serveur.registerTool(
 );
 
 serveur.registerTool(
-  'notion_proposer',
-  {
-    title: 'Proposer un brouillon de notion',
-    description:
-      "Le SEUL moyen de faire entrer une notion dans le grimoire : tu n'écris jamais notions/*.md toi-même. " +
-      "Sonde Pat (« qu'est-ce qui compte ici, dans tes mots ? »), puis dépose ICI ta propre version (explication_brouillon) " +
-      "comme repère de travail — jamais comme réponse finale. Pat l'ouvrira dans Grimoire → Brouillons pour écrire SA " +
-      "version (effet de génération), organiser les liens sur la carte, et approuver. Sans son approbation, rien n'est écrit. " +
-      "Si notion_cible est fourni, le brouillon complète une notion existante au lieu d'en créer une.",
-    inputSchema: {
-      titre_propose: z.string().describe("L'affirmation (deviendra le H1)"),
-      explication_brouillon: z.string().describe('Ta proposition de repère, PAS la version finale : Pat doit la réécrire dans ses mots'),
-      notion_cible: z.string().optional().describe('Slug existant à compléter, sinon nouvelle notion'),
-      type: z.string().optional().describe('notion | fondation (défaut notion)'),
-      cours: z.string().optional().describe('ex. MTH1008'),
-      decoule_de: z.array(z.array(z.string())).optional().describe('Groupes de slugs prérequis ; un groupe = ces notions ENSEMBLE impliquent celle-ci'),
-      mene_a: z.array(z.string()).optional().describe('Slugs que cette notion débloque'),
-      pieges: z.array(z.object({ texte: z.string() })).optional().describe('Pièges suggérés, à valider par Pat'),
-      lacunes: z.array(z.string()).optional().describe("Ce que l'explication de Pat n'a pas couvert, à lui signaler dans le chat (pas à combler toi-même)")
-    }
-  },
-  sur(async (a) => {
-    const r = await appel('POST', '/notion_proposer', a);
-    return texte(`Brouillon déposé (${r.id}). Dis à Pat d'aller l'organiser dans Grimoire → Brouillons — n'écris pas sa synthèse pour lui, même en l'attendant.`);
-  })
-);
-
-serveur.registerTool(
-  'forge_resultat',
-  {
-    title: 'Enregistrer un résultat de forge',
-    description:
-      "Enregistre le résultat RÉEL d'une tentative de récupération en mémoire (jamais préventif, jamais si Pat n'a pas vraiment " +
-      "essayé de répondre seul) : avance ou recule l'état de la notion et sa prochaine échéance. C'est ce qui rend la révision " +
-      "espacée réelle au lieu d'une métadonnée jamais relue.",
-    inputSchema: {
-      slug: z.string(),
-      resultat: z.enum(['reussie', 'aidee', 'ratee']).describe('reussie: seul et sûr · aidee: avec indice · ratee: incorrect')
-    }
-  },
-  sur(async (a) => {
-    const r = await appel('POST', '/forge_resultat', a);
-    return texte(`${r.slug} → ${r.forge}, prochaine le ${r.prochaine_forge}.`);
-  })
-);
-
-serveur.registerTool(
   'etat_grimoire',
   {
     title: 'État du grimoire',
