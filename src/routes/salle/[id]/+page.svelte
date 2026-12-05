@@ -306,8 +306,21 @@
   // ─── Défilement ───────────────────────────────────────────────────────
   // Le fil est la seule chose qui défile, sur téléphone comme sur ordinateur : la position est fiable,
   // et la zone de saisie ne change jamais la hauteur de la page (fini les clignotements).
+  // Pendant que Merlin écrit, on suit le texte jusqu'à ce que le début de sa réponse arrive en haut
+  // de l'écran, puis la vue reste immobile pour qu'on lise à son rythme (en redescendant tout en bas,
+  // on recommence à suivre).
   function defiler(forcer = false) {
-    if (fil && (forcer || collerEnBas)) fil.scrollTop = fil.scrollHeight;
+    if (!fil || !(forcer || collerEnBas)) return;
+    let cible = fil.scrollHeight;
+    const vivant = direct && !forcer ? fil.querySelector<HTMLElement>('.message.vivant') : null;
+    if (vivant) {
+      const butee = vivant.getBoundingClientRect().top - fil.getBoundingClientRect().top + fil.scrollTop - 16;
+      if (fil.scrollTop <= butee + 2 && butee < fil.scrollHeight - fil.clientHeight) {
+        cible = butee;
+        collerEnBas = enBas = false; // la butée est atteinte : on ne suit plus, même après la fin du tour
+      }
+    }
+    if (cible > fil.scrollTop) fil.scrollTop = cible;
   }
   // Remonter dans la conversation replie la zone de saisie (et le clavier) : lecture sans encombrement.
   // On ne replie que sur un geste de Pat (molette, doigt, touches), jamais sur un défilement automatique.
@@ -334,7 +347,7 @@
     collerEnBas = enBas = true;
     replie = false;
     await tick();
-    fil?.scrollTo({ top: fil.scrollHeight, behavior: 'smooth' });
+    fil?.scrollTo({ top: fil.scrollHeight, behavior: direct ? 'instant' : 'smooth' }); // un texte qui s'écrit distancerait le défilement doux
     if (focus && !mobile) composeur?.focus();
   }
   // La zone de saisie flotte au-dessus du fil : le fil réserve sa hauteur (seulement quand elle est dépliée,
