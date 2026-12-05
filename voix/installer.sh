@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installe la voix de Merlin : transcription (Parakeet) + synthèse (Pocket TTS, Piper en secours).
+# Installe la voix de Merlin : transcription (Canary, français imposé) + synthèse (Pocket TTS, Piper en secours).
 # 100 % local, sur processeur, gratuit. ~3 Go de disque, ~3 Go de RAM en marche. Idempotent.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -34,12 +34,12 @@ if [ ! -f modeles/fr_FR-tom-medium.onnx ]; then
   curl -fsSL -o modeles/fr_FR-tom-medium.onnx.json "$B/fr_FR-tom-medium.onnx.json"
 fi
 
-# 3. Téléchargement des modèles (Parakeet ~700 Mo, Pocket TTS ~450 Mo) et essai à blanc
+# 3. Téléchargement des modèles (Canary ~1 Go, Pocket TTS ~450 Mo) et essai à blanc
 vert "→ Téléchargement et essai des modèles (quelques minutes la première fois)"
 .venv/bin/python - <<'PY'
 import onnx_asr, numpy as np
-m = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", quantization="int8"); onnx_asr.load_vad("silero")
-print("  transcription OK :", repr(m.recognize(np.zeros(16000, dtype=np.float32), sample_rate=16000)))
+m = onnx_asr.load_model("nemo-canary-1b-v2", quantization="int8"); onnx_asr.load_vad("silero")
+print("  transcription OK :", repr(m.recognize(np.zeros(16000, dtype=np.float32), sample_rate=16000, language="fr")))
 from pocket_tts import TTSModel
 t = TTSModel.load_model(language="french"); s = t.get_state_for_audio_prompt("estelle")
 n = sum(len(x) for x in t.generate_audio_stream(s, "Bonjour."))

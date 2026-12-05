@@ -1,6 +1,6 @@
 # Service systemd UTILISATEUR pour la voix de Merlin (installé par voix/installer.sh).
 [Unit]
-Description=Voix de Merlin (transcription Parakeet + synthèse Pocket TTS, local, CPU)
+Description=Voix de Merlin (transcription Canary + synthèse Pocket TTS, local, CPU)
 After=network-online.target
 
 [Service]

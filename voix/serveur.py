@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Serveur vocal de l'Atelier de Merlin : oreilles et voix, en local, sur processeur.
 
-- Oreilles (STT) : NVIDIA Parakeet TDT 0.6B v3 en int8 (onnx-asr). Français, ~10x le temps réel sur 4 cœurs.
+- Oreilles (STT) : NVIDIA Canary 1B v2 en int8 (onnx-asr), français imposé. Secours : Parakeet TDT 0.6B v3.
 - Voix (TTS) : Kyutai Pocket TTS, modèle français, en streaming (~2x le temps réel, premier son ~0,2 s).
   Secours : Piper (fr_FR), si le modèle de Pocket TTS ne charge pas.
 
@@ -51,9 +51,20 @@ torch.set_num_threads(FILS)
 # ─── Oreilles ───────────────────────────────────────────────────────────
 import onnx_asr  # noqa: E402
 
+# Canary impose la langue (Parakeet v3 la devine à chaque enregistrement et bascule parfois en anglais
+# sur une phrase courte ou pleine de termes techniques). Parakeet reste le secours, plus léger.
 t = time.time()
-STT_NOM = os.environ.get("VOIX_STT", "nemo-parakeet-tdt-0.6b-v3")
-stt = onnx_asr.load_model(STT_NOM, quantization=os.environ.get("VOIX_STT_QUANT", "int8"))
+LANGUE_STT = os.environ.get("VOIX_LANGUE_STT", "fr")
+STT_NOM = os.environ.get("VOIX_STT", "nemo-canary-1b-v2")
+QUANT = os.environ.get("VOIX_STT_QUANT", "int8")
+try:
+    stt = onnx_asr.load_model(STT_NOM, quantization=QUANT)
+except Exception as e:  # pragma: no cover
+    log.warning("%s indisponible (%s) : repli sur Parakeet v3 (langue devinée, pas imposée)", STT_NOM, e)
+    STT_NOM = "nemo-parakeet-tdt-0.6b-v3"
+    stt = onnx_asr.load_model(STT_NOM, quantization=QUANT)
+# seuls Canary et Whisper acceptent qu'on leur impose la langue
+LANGUE_IMPOSEE = "canary" in STT_NOM or "whisper" in STT_NOM
 vad = onnx_asr.load_vad("silero")
 stt_long = stt.with_vad(vad)
 verrou_stt = threading.Lock()
@@ -171,6 +182,7 @@ def sante():
     return {
         "ok": True,
         "stt": STT_NOM,
+        "langue_stt": LANGUE_STT if LANGUE_IMPOSEE else "devinée",
         "tts": f"pocket-tts {LANGUE_TTS}" if tts is not None else "piper",
         "voix_defaut": VOIX_DEFAUT,
         "taux": tts.sample_rate if tts is not None else (piper.config.sample_rate if piper else None),
@@ -183,17 +195,18 @@ def voix():
 
 
 @app.post("/v1/audio/transcriptions")
-def transcrire(file: UploadFile = File(...), model: str = Form(""), language: str = Form("fr"), response_format: str = Form("json")):
+def transcrire(file: UploadFile = File(...), model: str = Form(""), language: str = Form(""), response_format: str = Form("json")):
     a, sr = decoder(file.file.read())
     if len(a) < sr * 0.25:
         return {"text": ""}
     a = reechantillonner(a, sr)
     t = time.time()
+    opts = {"language": (language or LANGUE_STT).split("-")[0].lower()} if LANGUE_IMPOSEE else {}
     with verrou_stt:
         if len(a) > 16000 * 20:  # long (dictée) : découpé par Silero aux silences
-            texte = " ".join(s.text.strip() for s in stt_long.recognize(a, sample_rate=16000) if s.text.strip())
+            texte = " ".join(s.text.strip() for s in stt_long.recognize(a, sample_rate=16000, **opts) if s.text.strip())
         else:
-            texte = stt.recognize(a, sample_rate=16000).strip()
+            texte = stt.recognize(a, sample_rate=16000, **opts).strip()
     log.info("transcrit %.1f s d'audio en %.2f s", len(a) / 16000, time.time() - t)
     if response_format == "text":
         return JSONResponse(content=texte)

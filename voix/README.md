@@ -3,8 +3,10 @@
 Serveur local de transcription et de synthèse vocale pour l'Atelier (et pour Hermes, s'il le veut).
 Processeur seulement, gratuit, rien ne sort de la machine.
 
-- **Oreilles** : [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) en int8
-  ([onnx-asr](https://github.com/istupakov/onnx-asr)) ; les longues dictées sont découpées aux silences (Silero).
+- **Oreilles** : [NVIDIA Canary 1B v2](https://huggingface.co/nvidia/canary-1b-v2) en int8
+  ([onnx-asr](https://github.com/istupakov/onnx-asr)), **langue imposée** (français) ; les longues dictées sont
+  découpées aux silences (Silero). Secours : Parakeet TDT 0.6B v3, plus léger mais qui *devine* la langue
+  à chaque enregistrement (et glisse parfois vers l'anglais).
 - **Voix** : [Kyutai Pocket TTS](https://github.com/kyutai-labs/pocket-tts), modèle français, en flux
   (licence CC-BY-4.0) ; secours : [Piper](https://github.com/rhasspy/piper) `fr_FR-tom-medium`.
 
@@ -31,6 +33,8 @@ la voix par défaut. mp3/opus demandent `ffmpeg` (`sudo apt install ffmpeg`).
 |---|---|---|
 | `VOIX_DEFAUT` | `estelle` | estelle, marius, jean, javert, cosette, fantine, charles, paul, eponine, azelma, piper |
 | `VOIX_FILS` | 4 | cœurs utilisés |
+| `VOIX_STT` | `nemo-canary-1b-v2` | `nemo-parakeet-tdt-0.6b-v3` : plus léger et rapide, mais langue devinée |
+| `VOIX_LANGUE_STT` | `fr` | langue imposée (Canary) |
 | `VOIX_PORT` | 8662 | |
 | `VOIX_DOSSIER` | `voix/voix-perso` | voix clonées : un `.wav` propre de 10 s par voix (le nom du fichier devient le nom de la voix). Le clonage demande d'accepter les conditions de `kyutai/pocket-tts` sur Hugging Face et `hf auth login`. |
 

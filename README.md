@@ -178,7 +178,7 @@ Un petit serveur local (`voix/`) donne des oreilles et une voix à Merlin, sans 
 
 | | Modèle | Sur 4 cœurs | Mémoire |
 |---|---|---|---|
-| Oreilles | NVIDIA Parakeet TDT 0.6B v3 (int8, via onnx-asr) | ~0,4 s par phrase dite | ~1,3 Go |
+| Oreilles | NVIDIA Canary 1B v2 (int8, via onnx-asr), français imposé | ~1 s par phrase dite (estimé) | ~2 Go (estimé) |
 | Voix | Kyutai Pocket TTS, modèle français (secours : Piper) | premier son en ~0,2 s | ~1,5 Go |
 
 ```bash
