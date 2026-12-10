@@ -6,10 +6,10 @@
   import Icone from '#lib/components/Icone.svelte';
   let { children } = $props();
   const onglets = [
-    { href: '/grimoire', libelle: 'Graphe', icone: 'graphe' },
+    { href: '/grimoire', libelle: 'Carte', icone: 'graphe' },
     { href: '/grimoire/notions', libelle: 'Notions', icone: 'liste' },
     { href: '/grimoire/seances', libelle: 'Séances', icone: 'histoire' },
-    { href: '/grimoire/carte', libelle: 'Carte', icone: 'grimoire' }
+    { href: '/grimoire/carte', libelle: 'Sommaire', icone: 'grimoire' }
   ];
   const actif = (h: string) => (h === '/grimoire' ? page.url.pathname === '/grimoire' : page.url.pathname.startsWith(h));
   const plein = $derived(page.url.pathname === '/grimoire');

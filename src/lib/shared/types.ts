@@ -22,6 +22,12 @@ export interface Notion {
   /** Chaque groupe = un raisonnement : ces notions, ensemble, impliquent celle-ci. */
   decouleDe: string[][];
   meneA: string[];
+  /** « Ne pas confondre avec » : les voisines qu'on prend l'une pour l'autre. */
+  confondAvec: { lien: string; note: string }[];
+  /** Nom court (≤ 30 caractères) pour la carte ; à défaut, tiré du titre. */
+  nom: string;
+  /** Identifiant du thème (voir domaines/<COURS>.yaml) ; vide = « à ranger ». */
+  theme: string;
   pieges: Piege[];
   corps: string; // markdown complet (sans frontmatter)
   explication: string; // texte avant la première section ##
@@ -175,4 +181,67 @@ export interface Conversation {
   modele?: string | null;
   fournisseur?: string | null;
   raisonnement?: string | null;
+}
+
+// ─── La carte du royaume (refonte du grimoire) ────────────────────────────
+/** Un nœud de la carte : une région, un thème (groupes) ou une notion (feuille). */
+export interface NoeudCarte {
+  id: string; // « t:moindres-carres », « r:socle » ou le slug d'une notion
+  genre: 'region' | 'theme' | 'notion';
+  parent: string | null;
+  enfants: string[];
+  titre: string; // groupe : son nom ; notion : l'énoncé complet (H1)
+  nom: string; // libellé court affiché sur la carte
+  embleme: string;
+  essence: string; // groupe : « de quoi il s'agit » en une phrase
+  formule: string; // groupe : l'idée-clef, en Markdown/LaTeX
+  legende: string; // la touche arthurienne
+  // feuilles
+  type: 'notion' | 'fondation' | 'carte';
+  forge: string;
+  due: boolean;
+  pieges: number;
+  prochaine: string;
+}
+
+/** Une inférence : ces prémisses, ENSEMBLE, impliquent la conclusion. */
+export interface Raisonnement {
+  premisses: string[];
+  conclusion: string;
+}
+export interface Confusion {
+  a: string;
+  b: string;
+  note: string;
+}
+export interface DomaineCarte {
+  cours: string;
+  titre: string;
+  royaume: string; // « La forêt de Brocéliande »
+  legende: string;
+  couleur: string;
+  embleme: string;
+  noeuds: NoeudCarte[];
+  raisonnements: Raisonnement[];
+  confusions: Confusion[];
+  total: number;
+  dues: number;
+  parEtat: Record<string, number>;
+  aRanger: string[]; // notions sans thème
+}
+export interface CarteRoyaume {
+  aujourdhui: string;
+  domaines: DomaineCarte[];
+}
+
+/** Description d'un domaine dans ~/grimoire/domaines/<COURS>.yaml */
+export interface DefinitionDomaine {
+  cours: string;
+  titre: string;
+  royaume: string;
+  legende: string;
+  couleur: string;
+  embleme: string;
+  regions: { id: string; titre: string; embleme: string; essence: string; legende: string }[];
+  themes: { id: string; titre: string; region: string; embleme: string; essence: string; formule: string; legende: string }[];
 }

@@ -11,16 +11,20 @@ import {
   analyserNotion,
   analyserSeance,
   anomalies,
+  analyserDomaine,
+  construireCarte,
   construireGraphe,
   resoudreur
 } from './grimoire-parse.ts';
-import type { Notion, ResumeGrimoire, SectionAccueil, Seance } from '#lib/shared/types.ts';
+import type { DefinitionDomaine, Notion, ResumeGrimoire, SectionAccueil, Seance } from '#lib/shared/types.ts';
 
 interface Etat {
   racine: string;
   notions: Notion[];
   seances: Seance[];
   accueil: SectionAccueil[];
+  domaines: DefinitionDomaine[];
+  domainesIllisibles: string[];
   charge: number;
 }
 
@@ -50,7 +54,16 @@ export function etat(): Etat {
   const seances = lireDossier(dossiers.seances, analyserSeance).sort((a, b) => (b.date + b.slug).localeCompare(a.date + a.slug));
   const accueilAbs = path.join(config.grimoire, 'ACCUEIL.md');
   const accueil = fs.existsSync(accueilAbs) ? analyserAccueil(fs.readFileSync(accueilAbs, 'utf8')) : [];
-  const e = { racine: config.grimoire, notions, seances, accueil, charge: Date.now() };
+  const domaines: DefinitionDomaine[] = [];
+  const domainesIllisibles: string[] = [];
+  const dossierDomaines = path.join(config.grimoire, 'domaines');
+  if (fs.existsSync(dossierDomaines))
+    for (const f of fs.readdirSync(dossierDomaines).filter((n) => /\.ya?ml$/.test(n) && !n.startsWith('_') && !n.startsWith('.'))) {
+      const d = analyserDomaine(fs.readFileSync(path.join(dossierDomaines, f), 'utf8'), f.replace(/\.ya?ml$/, ''));
+      if (d) domaines.push(d);
+      else domainesIllisibles.push(f);
+    }
+  const e = { racine: config.grimoire, notions, seances, accueil, domaines, domainesIllisibles, charge: Date.now() };
   // Pas de cache tant que le dossier n'existe pas (ni surveillance) : on relira au prochain appel.
   if (g.__grimoireWatch) g.__grimoire = e;
   return e;
@@ -141,6 +154,11 @@ export function lignee(slug: string) {
   return { ancetres: decrire(parcourir(vers)), descendants: decrire(parcourir(depuis)) };
 }
 
+export function carte() {
+  const e = etat();
+  return construireCarte(e.notions, e.domaines, aujourdhui());
+}
+
 export function graphe() {
   return construireGraphe(etat().notions, aujourdhui());
 }
@@ -176,7 +194,10 @@ export function resume(): ResumeGrimoire {
     calendrier: [...cal].map(([date, n]) => ({ date, n })).sort((a, b) => a.date.localeCompare(b.date)),
     piegesRecents: pieges,
     seancesRecentes: e.seances.slice(0, 6),
-    anomalies: anomalies(e.notions, e.seances, e.accueil, auj)
+    anomalies: [
+      ...e.domainesIllisibles.map((f) => ({ gravite: 'erreur' as const, message: `domaines/${f} est illisible (YAML invalide : une phrase avec « : » doit être entre guillemets). Le royaume s'affiche sans ses régions ni ses titres.` })),
+      ...anomalies(e.notions, e.seances, e.accueil, auj, new Set(e.domaines.map((d) => d.cours)), new Map(e.domaines.map((d) => [d.cours, new Set(d.themes.map((t) => t.id))])))
+    ]
   };
 }
 
