@@ -13,14 +13,9 @@ export const HAUT_PILULE = 32;
 export const LIBELLE = 62; // hauteur du libellé sous un médaillon
 const MARGE_THEME = 86;
 
-export type GenreVis = 'region' | 'theme' | 'notion' | 'jonction';
-/**
- * infere     : une notion en fonde une autre (flèche pleine)
- * ensemble   : une prémisse qui n'agit qu'AVEC les autres (rejoint une jonction)
- * agrege     : plusieurs raisonnements entre deux groupes fermés (trait épais, compté)
- * confusion  : deux notions qu'on prend l'une pour l'autre (pointillés, « ≠ »)
- */
-export type GenreLien = 'infere' | 'ensemble' | 'agrege' | 'confusion';
+export type GenreVis = 'region' | 'theme' | 'notion';
+/** Un seul sens de lien : « mène à » (A sert à comprendre B). Entre deux groupes fermés, c'est le même trait, compté. */
+export type GenreLien = 'mene';
 
 export interface Vis {
   id: string;
@@ -48,10 +43,7 @@ export interface Lien {
   genre: GenreLien;
   n: number; // nombre de raisonnements fondus dans ce trait
   inf: number[]; // indices des raisonnements concernés
-  notes: string[]; // confusions : ce que dit la note
   bomb?: number; // côté et amplitude de la courbure retenus (stable d'une image à l'autre)
-  a?: string; // confusions : slugs d'origine
-  b?: string;
 }
 
 export interface Territoire {
@@ -305,57 +297,26 @@ export function construire(P: Prepare, ouverts: ReadonlySet<string>, anciens: Re
 
   // Liens
   const liens = new Map<string, Lien>();
-  const ajouter = (source: Vis, target: Vis, genre: GenreLien, inf: number | null, extra: Partial<Lien> = {}) => {
+  const ajouter = (source: Vis, target: Vis, genre: GenreLien, inf: number | null) => {
     const cle = `${genre}|${source.id}>${target.id}`;
     const l = liens.get(cle);
     if (l) {
       l.n++;
       if (inf != null) l.inf.push(inf);
-      if (extra.notes) l.notes.push(...extra.notes);
-    } else liens.set(cle, { cle, source, target, genre, n: 1, inf: inf == null ? [] : [inf], notes: [], ...extra });
+    } else liens.set(cle, { cle, source, target, genre, n: 1, inf: inf == null ? [] : [inf] });
   };
+  // « A mène à B » : une flèche de chaque prémisse vers la conclusion (A + B ⇒ C donne deux flèches vers C).
   P.dom.raisonnements.forEach((r, i) => {
     const cible = repDe.get(r.conclusion);
     if (!cible) return;
-    const prem = [...new Set(r.premisses.map((p) => repDe.get(p)).filter((v): v is Vis => !!v && v !== cible))];
-    if (!prem.length) return;
-    const simple = cible.genre === 'notion' && prem.every((p) => p.genre === 'notion');
-    if (simple && prem.length > 1) {
-      const j: Vis = {
-        id: `⊕${i}`,
-        genre: 'jonction',
-        n: null,
-        x: (cible.x + prem.reduce((s, p) => s + p.x, 0) / prem.length) / 2,
-        y: (cible.y + prem.reduce((s, p) => s + p.y, 0) / prem.length) / 2,
-        vx: 0,
-        vy: 0,
-        w: 16,
-        h: 16,
-        dy: 0,
-        cibleY: cible.cibleY - PAS_NIVEAU / 2,
-        chaine: cible.chaine,
-        racine: cible.racine,
-        index: compteur++
-      };
-      noeuds.push(j);
-      parId.set(j.id, j);
-      for (const p of prem) ajouter(p, j, 'ensemble', i);
-      ajouter(j, cible, 'infere', i);
-    } else for (const p of prem) ajouter(p, cible, simple ? 'infere' : 'agrege', i);
+    for (const p of new Set(r.premisses.map((x) => repDe.get(x)))) if (p && p !== cible) ajouter(p, cible, 'mene', i);
   });
-  for (const c of P.dom.confusions) {
-    const a = repDe.get(c.a);
-    const b = repDe.get(c.b);
-    if (!a || !b || a === b) continue;
-    const [s, t] = a.id < b.id ? [a, b] : [b, a];
-    ajouter(s, t, 'confusion', null, { notes: [c.note], a: c.a, b: c.b });
-  }
 
   // Territoires : un par groupe réellement ouvert
   const territoires: Territoire[] = [];
   for (const n of P.dom.noeuds) {
     if (n.genre === 'notion' || !ouvert(n.id)) continue;
-    const membres = noeuds.filter((v) => v.chaine.includes(n.id) && v.genre !== 'jonction');
+    const membres = noeuds.filter((v) => v.chaine.includes(n.id));
     if (membres.length) territoires.push({ id: n.id, n, profondeur: ancetres(P, n.id).length, racine: P.rangRacine.get(n.id) ?? 0, membres });
   }
   territoires.sort((a, b) => a.profondeur - b.profondeur);
@@ -366,16 +327,14 @@ export function construire(P: Prepare, ouverts: ReadonlySet<string>, anciens: Re
 /** Ce qu'un lien dit, en une phrase (infobulle). */
 export function phrase(P: Prepare, l: Lien): string {
   const nom = (s: string) => P.noeud.get(s)?.nom ?? s;
-  if (l.genre === 'confusion') return `Ne pas confondre : ${l.notes.join(' · ')}`;
-  if (l.genre === 'agrege') {
-    const c = l.n;
-    return `${c} raisonnement${c > 1 ? 's' : ''} : ${l.source.n?.nom} sert à fonder ${l.target.n?.nom}.`;
+  if (l.source.genre !== 'notion' || l.target.genre !== 'notion') {
+    const de = l.source.n?.titre ?? '';
+    const vers = l.target.n?.titre ?? '';
+    return `${de} mène à ${vers} (${l.n} lien${l.n > 1 ? 's' : ''} entre leurs notions).`;
   }
-  if (l.genre === 'ensemble') return `Seule, cette notion ne suffit pas : elle agit avec les autres branches de ⊕.`;
-  const i = l.inf[0];
-  const r = P.dom.raisonnements[i];
-  if (!r) return '';
-  return `${r.premisses.map(nom).join(' + ')}  ⇒  ${nom(r.conclusion)}`;
+  const r = P.dom.raisonnements[l.inf[0]];
+  if (r && r.premisses.length > 1) return `${nom(l.source.id)} mène à ${nom(l.target.id)}, avec ${r.premisses.filter((p) => p !== l.source.id).map(nom).join(' et ')}.`;
+  return `${nom(l.source.id)} mène à ${nom(l.target.id)}.`;
 }
 
 /** Notion « porteuse fragile » : pas encore acquise et d'autres reposent dessus. */
@@ -462,7 +421,7 @@ export function planNiveaux(P: Prepare, c: Coupe, etroit = false): GroupePlan[] 
   out.push({
     id: '',
     racine: true,
-    membres: c.noeuds.filter((v) => v.genre !== 'jonction'),
+    membres: c.noeuds,
     ecart: 90,
     enfants: etager(
       P.racines

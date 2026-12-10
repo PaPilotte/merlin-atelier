@@ -7,13 +7,13 @@
   //
   // Niveaux de détail : un groupe fermé est un médaillon ; zoomer dessus (ou cliquer) l'ouvre et en montre les
   // enfants, dans un territoire coloré. Les fondations sont en haut, leurs conséquences en bas.
-  // Trois sortes de liens, qui ne se ressemblent pas : flèche pleine (fonde), jonction ⊕ (agit avec les autres),
-  // pointillés « ≠ » (ne pas confondre). Entre deux médaillons, les raisonnements se fondent en un trait compté.
+  // Un seul sens de lien : « mène à » (flèche pleine, fondations en haut). Entre deux médaillons fermés, les
+  // liens de leurs notions se fondent en une seule flèche.
   //
   // Performance : tout se dessine sur un canvas, seulement quand quelque chose bouge ; la simulation ne
   // contient que ce qui est visible (≈ 10 à 90 éléments) et s'endort d'elle-même ; les largeurs de texte sont en cache.
   import { onMount, untrack } from 'svelte';
-  import { forceSimulation, forceLink, forceManyBody, forceY, forceX, type Simulation } from 'd3-force';
+  import { forceSimulation, forceManyBody, forceY, forceX, type Simulation } from 'd3-force';
   import type { DomaineCarte } from '#lib/shared/types.ts';
   import {
     construire,
@@ -164,23 +164,14 @@
   function demarrerSimulation(reveil: number) {
     sim?.stop();
     const noeuds = coupe.noeuds;
-    // Les jonctions ⊕ restent collées à leurs prémisses et à leur conclusion (dans les deux axes) ; tous les
-    // autres liens ne tirent qu'horizontalement : le sens vertical appartient aux rangées (fondations en haut).
-    const collés = coupe.liens.filter((l) => l.genre === 'ensemble' || l.source.genre === 'jonction').map((l) => ({ source: l.source, target: l.target, genre: l.genre }));
-    liensX = coupe.liens.filter((l) => !(l.genre === 'ensemble' || l.source.genre === 'jonction'));
+    // Tous les liens ne tirent qu'horizontalement : le sens vertical appartient aux rangées (fondations en haut).
+    liensX = coupe.liens;
     sim = forceSimulation<Vis>(noeuds)
       .stop()
       .alphaDecay(0.035)
       .velocityDecay(0.42)
-      .force(
-        'jonctions',
-        forceLink<Vis, { source: Vis; target: Vis; genre: string }>(collés)
-          .id((d) => d.id)
-          .distance(44)
-          .strength(0.7)
-      )
       .force('liens', forceLiensX)
-      .force('charge', forceManyBody<Vis>().strength((d) => (d.genre === 'region' ? -700 : d.genre === 'theme' ? -320 : d.genre === 'jonction' ? -20 : -120)).distanceMax(520).theta(1))
+      .force('charge', forceManyBody<Vis>().strength((d) => (d.genre === 'region' ? -700 : d.genre === 'theme' ? -320 : -120)).distanceMax(520).theta(1))
       .force('niveaux', forceNiveaux)
       .force('y', forceY<Vis>(0).strength(0.004))
       .force('x', forceX<Vis>(0).strength((d) => (d.genre === 'notion' ? 0.012 : 0.035)))
@@ -191,19 +182,14 @@
     reveiller();
   }
 
-  // Les notions reliées se rapprochent en largeur ; une confusion (≠) les garde seulement « dans le même coin ».
+  // Les notions reliées se rapprochent en largeur.
   let liensX: Lien[] = [];
   function forceLiensX(alpha: number) {
     for (const l of liensX) {
-      const k = (l.genre === 'confusion' ? 0.012 : l.genre === 'agrege' ? 0.01 : 0.05) * alpha;
+      const k = (l.source.genre === 'notion' && l.target.genre === 'notion' ? 0.05 : 0.012) * alpha;
       const dx = (l.target.x - l.source.x) * k;
       l.source.vx += dx;
       l.target.vx -= dx;
-      if (l.genre === 'confusion') {
-        const dy = (l.target.y - l.source.y) * k * 0.5;
-        l.source.vy += dy;
-        l.target.vy -= dy;
-      }
     }
   }
 
@@ -266,7 +252,7 @@
     // groupes frères : territoires ouverts ou médaillons fermés, par parent
     const groupes = new Map<string, { membres: Vis[]; pad: number }[]>();
     const ajout = (parent: string, membres: Vis[], pad: number) => (groupes.get(parent) ?? groupes.set(parent, []).get(parent)!).push({ membres, pad });
-    for (const t of coupe.territoires) ajout(t.n.parent ?? '', t.membres, t.profondeur === 0 ? 46 : 34);
+    for (const t of coupe.territoires) ajout(t.n.parent ?? '', t.membres, t.profondeur === 0 ? 70 : 34);
     for (const v of coupe.noeuds) if (v.genre === 'region' || v.genre === 'theme') ajout(v.n!.parent ?? '', [v], 16);
     for (const fr of groupes.values()) {
       if (fr.length < 2) continue;
@@ -393,7 +379,7 @@
   }
 
   export function centrer(animer = true) {
-    const c = cadrer(coupe.noeuds.filter((v) => v.genre !== 'jonction'), 70);
+    const c = cadrer(coupe.noeuds, 70);
     if (!c) return;
     suivre = null;
     if (animer) cam = { ...c, fin: maintenant() + 500 };
@@ -468,11 +454,10 @@
     sale = true;
   }
 
-  const feuillesDe = (v: Vis): string[] => (v.genre === 'notion' ? [v.id] : v.genre === 'jonction' ? [] : domaine.noeuds.filter((n) => n.genre === 'notion' && n.parent !== null && (n.parent === v.id || ancetresDe(n.id).includes(v.id))).map((n) => n.id));
+  const feuillesDe = (v: Vis): string[] => (v.genre === 'notion' ? [v.id] : domaine.noeuds.filter((n) => n.genre === 'notion' && n.parent !== null && (n.parent === v.id || ancetresDe(n.id).includes(v.id))).map((n) => n.id));
 
   function allume(v: Vis): boolean {
     if (!lumiere.actif) return true;
-    if (v.genre === 'jonction') return true;
     return feuillesDe(v).some((s) => lumiere.amont.has(s) || lumiere.aval.has(s));
   }
   function passeFiltre(v: Vis): boolean {
@@ -483,7 +468,7 @@
     return feuilles.some((f) => (filtre === 'dues' ? f.due : filtre === 'pieges' ? f.pieges > 0 : porteuseFragile(P, f.id)));
   }
   function lienAllume(l: Lien): 'amont' | 'aval' | null {
-    if (!lumiere.actif || l.genre === 'confusion') return null;
+    if (!lumiere.actif) return null;
     if (lumiere.groupe) {
       return l.inf.some((i) => {
         const r = P.dom.raisonnements[i];
@@ -523,6 +508,8 @@
     const dy = vers.y - v.y;
     const d = Math.hypot(dx, dy) || 1;
     if (v.genre === 'region' || v.genre === 'theme') {
+      // vers un médaillon placé plus bas, la flèche part sous le libellé (elle ne le traverse pas)
+      if (dy > Math.abs(dx) * 0.6) return [v.x + Math.max(-v.w * 0.25, Math.min(v.w * 0.25, dx * 0.2)), v.y + v.h / 2 + v.dy * 2 + 3];
       const r = v.w / 2 + marge + (v.n ? 8 : 0);
       return [v.x + (dx / d) * r, v.y + (dy / d) * r];
     }
@@ -539,19 +526,20 @@
   function courbe(l: Lien): Courbe {
     const a = l.source, b = l.target;
     const p0 = bord(a, b);
-    const p1 = bord(b, a, l.genre === 'ensemble' ? 1 : 5);
+    const p1 = bord(b, a, 5);
     const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
     const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
     const d = Math.hypot(dx, dy) || 1;
     const fabrique = (bomb: number): Courbe => ({ p0, c: [mx - (dy / d) * bomb, my + (dx / d) * bomb], p1 });
-    if (l.genre === 'ensemble') return fabrique(0);
     // Le trait s'écarte du côté où il ne traverse aucun autre élément (et garde ce côté tant qu'il est libre).
-    const base = Math.min(70, d * 0.14);
-    const sens = (a.index + b.index) % 2 ? 1 : -1;
-    const essais = [sens * base, -sens * base, sens * base * 2.4, -sens * base * 2.4, sens * base * 4, -sens * base * 4, sens * 250, -sens * 250, sens * 340, -sens * 340, sens * 460, -sens * 460];
+    const inverse = coupe.liens.some((o) => o.source === b && o.target === a);
+    const base = inverse ? 34 : Math.min(70, d * 0.14);
+    // deux liens opposés se courbent chacun de leur côté, pour qu'on voie les deux sens
+    const sens = inverse ? (a.id < b.id ? 1 : -1) : (a.index + b.index) % 2 ? 1 : -1;
+    const essais = inverse ? [sens * base, sens * base * 1.8, sens * base * 3] : [sens * base, -sens * base, sens * base * 2.4, -sens * base * 2.4, sens * base * 4, -sens * base * 4, sens * 250, -sens * 250, sens * 340, -sens * 340, sens * 460, -sens * 460];
     const libre = (c: Courbe) => {
       for (const o of coupe.noeuds) {
-        if (o === a || o === b || o.genre === 'jonction') continue;
+        if (o === a || o === b) continue;
         const w = (o.dy ? Math.max(o.w, 170) : o.w) / 2 + 8;
         const h = (o.h + o.dy * 2) / 2 + 8;
         const cy = o.y + o.dy;
@@ -631,7 +619,7 @@
 
     // 1. territoires
     for (const t of coupe.territoires) {
-      const hull = enveloppe(t.membres, t.profondeur === 0 ? 46 : 32);
+      const hull = enveloppe(t.membres, t.profondeur === 0 ? 78 : 30);
       if (hull.length < 3) continue;
       const faible = lumiere.actif && !t.membres.some(allume);
       ctx.globalAlpha = faible ? 0.35 : 1;
@@ -647,90 +635,54 @@
       // titre : en haut du territoire, en coordonnées d'écran (net à toute échelle)
       let top = Infinity, gauche = Infinity;
       for (const [x, y] of hull) (top = Math.min(top, y), (gauche = Math.min(gauche, x)));
-      titres.push({ id: t.id, x: gauche + 14, y: top + (t.profondeur === 0 ? 22 : 18), w: 0, h: 0 });
+      titres.push({ id: t.id, x: gauche + 16, y: top + (t.profondeur === 0 ? 34 : 19), w: 0, h: 0 });
     }
     ctx.globalAlpha = 1;
 
     // 2. liens (regroupés par style : peu de changements d'état du canvas)
     const surDesVis = (l: Lien) => allume(l.source) && allume(l.target);
-    const groupesLiens: Record<string, Lien[]> = { normal: [], faible: [], amont: [], aval: [], confusion: [], ensemble: [] };
+    const groupesLiens: Record<string, Lien[]> = { normal: [], faible: [], amont: [], aval: [] };
     for (const l of coupe.liens) {
       const lit = lienAllume(l);
-      if (l.genre === 'confusion') groupesLiens.confusion.push(l);
-      else if (lit === 'amont') groupesLiens.amont.push(l);
+      if (lit === 'amont') groupesLiens.amont.push(l);
       else if (lit === 'aval') groupesLiens.aval.push(l);
       else if (lumiere.actif && !surDesVis(l)) groupesLiens.faible.push(l);
-      else if (l.genre === 'ensemble') groupesLiens.ensemble.push(l);
       else groupesLiens.normal.push(l);
     }
-    const tracer = (ls: Lien[], couleur: string, ep: number, alpha: number, tirets: number[] = [], fleches = true) => {
+    const tracer = (ls: Lien[], couleur: string, ep: number, alpha: number) => {
       if (!ls.length) return;
       ctx.strokeStyle = couleur;
       ctx.fillStyle = couleur;
       ctx.globalAlpha = alpha;
-      ctx.setLineDash(tirets.map((x) => x / k));
       for (const l of ls) {
         const c = courbeDe(l);
-        ctx.lineWidth = (l.genre === 'agrege' ? ep + Math.min(6, Math.sqrt(l.n) * 1.3) : ep) / k * (k < 1 ? Math.max(0.8, k) : 1);
+        // un trait un peu plus épais entre deux groupes fermés (plusieurs liens fondus), jamais plus
+        ctx.lineWidth = (ep + (l.n > 1 && (l.source.genre !== 'notion' || l.target.genre !== 'notion') ? Math.min(2.5, Math.sqrt(l.n) * 0.7) : 0)) / Math.max(k, 0.55);
         ctx.beginPath();
         ctx.moveTo(c.p0[0], c.p0[1]);
         ctx.quadraticCurveTo(c.c[0], c.c[1], c.p1[0], c.p1[1]);
         ctx.stroke();
       }
-      ctx.setLineDash([]);
-      if (fleches) {
-        for (const l of ls) if (l.genre !== 'ensemble') fleche(ctx, courbeDe(l), (l.genre === 'agrege' ? 13 + Math.min(7, l.n) : 10) / Math.max(k, 0.55));
-      }
+      for (const l of ls) fleche(ctx, courbeDe(l), (l.source.genre === 'notion' && l.target.genre === 'notion' ? 12 : 16) / Math.max(k, 0.55));
       ctx.globalAlpha = 1;
     };
-    tracer(groupesLiens.faible, couleurs.bordFort, 1.2, 0.18);
-    tracer(groupesLiens.ensemble, couleurs.encre3, 1.5, 0.75, [], false);
-    tracer(groupesLiens.normal, couleurs.encre3, 1.7, 0.78);
-    tracer(groupesLiens.amont, couleurs.or, 2.4, 0.95);
-    tracer(groupesLiens.aval, couleurs.accent, 2.2, 0.85);
-    tracer(groupesLiens.confusion, couleurs.fragile, 1.6, 0.85, [5, 5], false);
-
-    // pastilles de décompte (traits fondus) et « ≠ » sur les confusions
-    const pastilles: { x: number; y: number; t: string; c: string }[] = [];
-    for (const l of coupe.liens) {
-      if (l.genre !== 'confusion' && !(l.genre === 'agrege' && l.n > 1)) continue;
-      // un badge sur un trait trop court cacherait les éléments qu'il relie
-      const c = courbeDe(l);
-      if (Math.hypot(c.p1[0] - c.p0[0], c.p1[1] - c.p0[1]) * k < 64) continue;
-      const [x, y] = pointCourbe(c, 0.5);
-      if (l.genre === 'agrege') pastilles.push({ x, y, t: '×' + l.n, c: couleurs.encre2 });
-      else pastilles.push({ x, y, t: '≠', c: couleurs.fragile });
-    }
+    tracer(groupesLiens.faible, couleurs.bordFort, 1.3, 0.2);
+    tracer(groupesLiens.normal, couleurs.encre2, 1.9, 0.8);
+    tracer(groupesLiens.amont, couleurs.or, 2.6, 1);
+    tracer(groupesLiens.aval, couleurs.accent, 2.4, 0.95);
 
     // 3. éléments
-    const ordre = [...coupe.noeuds].sort((a, b) => (a.genre === 'jonction' ? 1 : 0) - (b.genre === 'jonction' ? 1 : 0));
-    for (const v of ordre) {
+    for (const v of coupe.noeuds) {
       const lit = allume(v) && passeFiltre(v);
       ctx.globalAlpha = lit ? 1 : 0.2;
-      if (v.genre === 'jonction') jonction(ctx, v);
-      else if (v.genre === 'notion') pilule(ctx, v, k);
+      if (v.genre === 'notion') pilule(ctx, v, k);
       else medaillon(ctx, v);
     }
     ctx.globalAlpha = 1;
 
-    // pastilles
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (const p of pastilles) {
-      const X = sx(p.x), Y = sy(p.y);
-      ctx.font = `700 ${p.t === '≠' ? 13 : 11}px ${couleurs.police}`;
-      const w = Math.max(16, ctx.measureText(p.t).width + 10);
-      ctx.fillStyle = couleurs.surface;
-      ctx.strokeStyle = p.c;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.roundRect(X - w / 2, Y - 9, w, 18, 9);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = p.c;
-      ctx.fillText(p.t, X, Y + 0.5);
-    }
 
     // 4. étiquettes en coordonnées d'écran
     for (const t of titres) {
@@ -805,23 +757,6 @@
       ctx.strokeText(l, x, y + i * pas);
       ctx.fillText(l, x, y + i * pas);
     });
-  }
-
-  function jonction(ctx: CanvasRenderingContext2D, v: Vis) {
-    ctx.beginPath();
-    ctx.moveTo(v.x, v.y - 8);
-    ctx.lineTo(v.x + 8, v.y);
-    ctx.lineTo(v.x, v.y + 8);
-    ctx.lineTo(v.x - 8, v.y);
-    ctx.closePath();
-    ctx.fillStyle = couleurs.surface;
-    ctx.fill();
-    ctx.strokeStyle = couleurs.encre2;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.fillStyle = couleurs.encre2;
-    ctx.fillRect(v.x - 4, v.y - 0.75, 8, 1.5);
-    ctx.fillRect(v.x - 0.75, v.y - 4, 1.5, 8);
   }
 
   function pilule(ctx: CanvasRenderingContext2D, v: Vis, k: number) {
@@ -1001,9 +936,7 @@
     for (const t of titres) if (px >= t.x && px <= t.x + t.w && py >= t.y && py <= t.y + t.h) return { titre: t.id };
     const ordre = [...coupe.noeuds].reverse();
     for (const v of ordre) {
-      if (v.genre === 'jonction') {
-        if (Math.abs(v.x - m.x) < 11 && Math.abs(v.y - m.y) < 11) return { vis: v };
-      } else if (v.genre === 'notion') {
+      if (v.genre === 'notion') {
         if (Math.abs(v.x - m.x) <= v.w / 2 + 3 && Math.abs(v.y - m.y) <= v.h / 2 + 3) return { vis: v };
       } else if (Math.hypot(v.x - m.x, v.y - m.y) <= v.w / 2 + 6) return { vis: v };
     }
@@ -1042,7 +975,7 @@
       return;
     }
     const h = toucher(p.x, p.y);
-    if (h.vis && h.vis.genre !== 'jonction') {
+    if (h.vis) {
       const m = versMonde(p.x, p.y);
       geste = { type: 'noeud', vis: h.vis, dx: h.vis.x - m.x, dy: h.vis.y - m.y, depart: p, bouge: false, temps: maintenant() };
     } else geste = { type: 'pan', depart: p, bouge: false, temps: maintenant() };
@@ -1131,13 +1064,13 @@
   }
 
   function montrerLien(l: Lien, p: { x: number; y: number }) {
-    surInfo?.({ x: p.x, y: p.y, titre: l.genre === 'confusion' ? 'À ne pas confondre' : l.genre === 'agrege' ? `${l.n} raisonnement${l.n > 1 ? 's' : ''}` : 'Raisonnement', texte: phrase(P, l), genre: l.genre });
+    surInfo?.({ x: p.x, y: p.y, titre: 'Mène à', texte: phrase(P, l), genre: 'mene' });
   }
 
   function majSurvol(p: { x: number; y: number }, e: PointerEvent) {
     if (e.pointerType === 'touch') return;
     const h = toucher(p.x, p.y);
-    const id = h.vis && h.vis.genre !== 'jonction' ? h.vis.id : null;
+    const id = h.vis ? h.vis.id : null;
     canvas.style.cursor = h.vis || h.titre ? 'pointer' : h.lien ? 'help' : 'grab';
     if (id !== survol) {
       survol = id;
@@ -1153,7 +1086,7 @@
       surInfo?.({ x: p.x, y: p.y, titre: n.genre === 'notion' ? (n.forge ? `${n.forge}${n.due ? ' · à forger' : ''}${n.pieges ? ` · ${n.pieges} piège${n.pieges > 1 ? 's' : ''}` : ''}` : '') : n.titre, texte, genre: n.genre });
     } else if (h.lien) {
       survolLien = h.lien;
-      surInfo?.({ x: p.x, y: p.y, titre: h.lien.genre === 'confusion' ? 'À ne pas confondre' : h.lien.genre === 'agrege' ? `${h.lien.n} raisonnement${h.lien.n > 1 ? 's' : ''}` : 'Raisonnement', texte: phrase(P, h.lien), genre: h.lien.genre });
+      surInfo?.({ x: p.x, y: p.y, titre: 'Mène à', texte: phrase(P, h.lien), genre: 'mene' });
     } else {
       survolLien = null;
       surInfo?.(null);

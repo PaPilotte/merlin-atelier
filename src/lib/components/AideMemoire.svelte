@@ -66,7 +66,7 @@
                   <div class="detail">
                     <Markdown source={n.titre} />
                     {#each premissesDe(n.id) as r}
-                      <p class="muet petit-texte">⇐ {r.premisses.map((p) => parId.get(p)?.nom ?? p).join(' + ')}</p>
+                      <p class="muet petit-texte">vient de : {r.premisses.map((p) => parId.get(p)?.nom ?? p).join(' + ')}</p>
                     {/each}
                   </div>
                 {/if}

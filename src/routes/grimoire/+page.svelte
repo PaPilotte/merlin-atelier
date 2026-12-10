@@ -221,20 +221,18 @@
               <span>{info.texte}</span>
             </div>
           {/if}
+          {#if !legende}<div class="rappel"><b>→</b> mène à · fondations en haut</div>{/if}
           {#if !sel}<button class="ouvrir-apercu" onclick={() => (apercu = !apercu)} aria-expanded={apercu}>{apercu ? 'Fermer' : 'Où j’en suis'}</button>{/if}
           <button class="ouvrir-legende" onclick={basculerLegende} aria-expanded={legende} aria-label="Légende">{legende ? '×' : '?'}</button>
           {#if legende && !sel}
             <div class="legende">
               <p class="titre-leg">Lire la carte</p>
               <ul>
+                <li><i class="ico fl">→</i> <span><b>« mène à »</b> : <i>A → B</i> veut dire que A sert à comprendre B. Les fondations sont en haut.</span></li>
                 <li><i class="ico medaille">◉</i> <span><b>Médaillon</b> : un thème ou une région. Clique ou zoome pour l'ouvrir ; l'anneau montre où tu en es.</span></li>
-                <li><i class="ico">→</i> <span><b>Flèche pleine</b> : « sert à fonder ». On lit de haut en bas : fondations en haut.</span></li>
-                <li><i class="ico">⊕</i> <span><b>Losange</b> : ces notions n'agissent <u>qu'ensemble</u> pour fonder la suivante.</span></li>
-                <li><i class="ico conf">≠</i> <span><b>Pointillés</b> : à ne pas confondre (tes vraies erreurs).</span></li>
-                <li><i class="ico epais">×3</i> <span><b>Trait épais</b> : plusieurs raisonnements entre deux groupes fermés.</span></li>
                 <li><i class="ico due"></i> <span>Anneau pointillé : à forger · <i class="ico flag">2</i> pièges vus · <i class="ico or"></i> fragile et porteuse</span></li>
               </ul>
-              <p class="muet petit-texte">Survole une notion : son amont (or) et son aval (rouge) s'allument. Double-clic : ouvrir la fiche.</p>
+              <p class="muet petit-texte">Survole une notion : ce qui la précède s'allume en or, ce qu'elle permet en rouge. Les confusions sont dans le panneau.</p>
             </div>
           {/if}
         </div>
@@ -290,7 +288,7 @@
 
             {#if raisonnementsDe(n.id).length}
               <section>
-                <h3>Elle découle de</h3>
+                <h3>Vient de (ce qui y mène)</h3>
                 {#each raisonnementsDe(n.id) as r}
                   <div class="groupe">
                     {#each r.premisses as p, i}
@@ -314,7 +312,7 @@
 
             {#if consequencesDe(n.id).length}
               <section>
-                <h3>Elle sert à fonder</h3>
+                <h3>Mène à</h3>
                 {#each consequencesDe(n.id) as c}
                   {@const o = parId.get(c)}
                   <button class="lien-notion" onclick={() => aller(c)}><span class="point forge-{o?.forge}"></span>{o?.nom ?? c}</button>
@@ -400,7 +398,7 @@
             {#if domaine.aRanger.length}
               <p class="muet petit-texte">{domaine.aRanger.length} notion{domaine.aRanger.length > 1 ? 's' : ''} pas encore rangée{domaine.aRanger.length > 1 ? 's' : ''} dans un thème (Merlin s'en occupe).</p>
             {/if}
-            <p class="astuce muet petit-texte">Zoome sur un médaillon pour voir ce qu'il contient, ou clique-le. Chaque trait dit quelque chose : voir la légende (?).</p>
+            <p class="astuce muet petit-texte">Zoome sur un médaillon pour voir ce qu'il contient, ou clique-le. Chaque flèche se lit « mène à ».</p>
           {/if}
         </aside>
       {/if}
@@ -668,8 +666,22 @@
     letter-spacing: 0.06em;
     color: var(--encre-3);
   }
-  .bulle.confusion {
-    border-color: var(--f-fragile);
+  .rappel {
+    position: absolute;
+    left: 0.8rem;
+    bottom: 0.8rem;
+    z-index: 3;
+    padding: 0.25rem 0.7rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+    border: 1px solid var(--bord);
+    font-size: 0.82rem;
+    color: var(--encre-2);
+    pointer-events: none;
+  }
+  .rappel b {
+    color: var(--accent);
+    margin-right: 0.2em;
   }
   .ouvrir-apercu {
     display: none;
@@ -744,8 +756,9 @@
     color: var(--encre-2);
     display: inline-block;
   }
-  .ico.conf {
-    color: var(--f-fragile);
+  .ico.fl {
+    color: var(--encre);
+    font-size: 1.1rem;
   }
   .ico.medaille {
     color: var(--accent);
@@ -775,9 +788,6 @@
     height: 9px;
     background: var(--or);
     border-radius: 50%;
-  }
-  .ico.epais {
-    font-size: 0.78rem;
   }
   /* ── panneau ── */
   .panneau {
@@ -1011,6 +1021,9 @@
     }
     .ouvrir-apercu {
       display: block;
+    }
+    .rappel {
+      bottom: 3.4rem;
     }
     .cherche {
       width: 100%;

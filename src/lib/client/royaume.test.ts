@@ -62,20 +62,22 @@ describe('coupe', () => {
     expect(c.noeuds.map((n) => n.id).sort()).toEqual(['r:socle', 't:a-ranger']);
     expect(c.liens).toEqual([]); // tout est interne à la région
   });
-  it('région ouverte : deux thèmes, un trait compté', () => {
+  it('région ouverte : deux thèmes, une flèche « mène à » qui compte ses liens', () => {
     const c = construire(P, new Set(['r:socle']), new Map(), mesurer);
-    const l = c.liens.find((x) => x.genre === 'agrege');
-    expect(l?.source.id).toBe('t:bas');
-    expect(l?.target.id).toBe('t:haut');
-    expect(l?.n).toBe(2);
+    expect(c.liens).toHaveLength(1);
+    const l = c.liens[0];
+    expect(l.genre).toBe('mene');
+    expect(l.source.id).toBe('t:bas');
+    expect(l.target.id).toBe('t:haut');
+    expect(l.n).toBe(2);
     expect(c.territoires.map((t) => t.id)).toEqual(['r:socle']);
   });
-  it('tout ouvert : jonction pour « a + b », flèche simple pour a → d, confusion c ≠ d', () => {
+  it('tout ouvert : une flèche par prémisse, aucun losange, aucun autre type de lien', () => {
     const c = construire(P, new Set(['r:socle', 't:bas', 't:haut']), new Map(), mesurer);
-    expect(c.noeuds.filter((n) => n.genre === 'jonction')).toHaveLength(1);
-    expect(c.liens.filter((l) => l.genre === 'ensemble').map((l) => l.source.id).sort()).toEqual(['a', 'b']);
-    expect(c.liens.some((l) => l.genre === 'infere' && l.source.id === 'a' && l.target.id === 'd')).toBe(true);
-    expect(c.liens.some((l) => l.genre === 'confusion')).toBe(true);
+    expect(c.noeuds.every((n) => n.genre === 'notion' || n.genre === 'theme' || n.genre === 'region')).toBe(true);
+    const fl = c.liens.map((l) => `${l.source.id}>${l.target.id}`).sort();
+    expect(fl).toEqual(['a>c', 'a>d', 'b>c']);
+    expect(c.liens.every((l) => l.genre === 'mene')).toBe(true);
     // les fondations sont plus haut (y plus petit) que leurs conséquences
     expect(c.parId.get('a')!.cibleY).toBeLessThan(c.parId.get('c')!.cibleY);
   });
