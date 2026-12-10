@@ -17,7 +17,7 @@
     { genre: 'action', ref: '/salle?nouvelle=1', titre: 'Nouvelle séance avec Merlin' },
     { genre: 'action', ref: '/salle?nouvelle=1&dire=Forge.', titre: 'Forger les notions dues' },
     { genre: 'action', ref: "/salle?nouvelle=1&dire=Où j'en suis ?", titre: "« Où j'en suis ? »" },
-    { genre: 'action', ref: '/grimoire', titre: 'Graphe du grimoire' },
+    { genre: 'action', ref: '/grimoire', titre: 'Carte du grimoire' },
     { genre: 'action', ref: '/grimoire/notions', titre: 'Toutes les notions' },
     { genre: 'action', ref: '/grimoire/seances', titre: 'Journal des séances' },
     { genre: 'action', ref: '/depot', titre: 'Déposer un fichier' },

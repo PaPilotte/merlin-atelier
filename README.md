@@ -57,15 +57,25 @@ Merlin (message du matin, revue du dimanche) et le **soin du grimoire**. Ce dern
 absentes de la carte.
 
 **Grimoire**
-- **Graphe de compréhension** : une flèche = « mène à ». Une jonction ⊕ = des prémisses qui, *ensemble*,
-  impliquent la notion (ta syntaxe `[[a]] + [[b]]`). On y voit les couleurs d'état, un anneau pour les notions
-  à forger, un point pour les pièges et des nœuds fantômes pour les notions citées sans note. Le mode
-  hiérarchique place les prérequis en haut. Clic : la lignée complète s'allume, et **les fondations fragiles
-  en amont** sont listées (« si ça ne tient pas, regarde d'abord ici »).
+- **Carte du royaume** (refonte v0.11) : un graphe **par domaine** (un cours, une quête libre), jamais mélangés.
+  Le domaine est un arbre à trois niveaux : **régions → thèmes → notions**. Au départ, on ne voit que de grands
+  médaillons (leur anneau dit où tu en es) ; **zoomer ou cliquer** en ouvre un et montre ce qu'il contient, dans
+  un territoire coloré, et on peut refermer. Les fondations sont en haut, leurs conséquences en bas. Trois sortes
+  de liens, qui ne se ressemblent pas : *flèche pleine* = « sert à fonder » ; *losange ⊕* = ces notions n'agissent
+  qu'ensemble ; *pointillés ≠* = à ne pas confondre (tirés de tes vraies erreurs). Entre deux médaillons fermés,
+  les raisonnements se fondent en un trait épais compté (×3). Survol ou clic sur une notion : son amont (or) et
+  son aval (rouge) s'allument, le reste s'estompe. Panneau : l'énoncé, **les pièges déjà vus**, ce qu'il ne faut
+  pas confondre, ce dont elle découle, ce qu'à consolider d'abord, ce qu'elle fonde. Simulation physique
+  (d3-force) sur les seuls éléments visibles ; dessin sur canvas, uniquement quand quelque chose bouge.
+  Filtres : à forger, fragiles et porteuses, pièges vus. **Aide-mémoire** : la même carte à plat (formule de
+  chaque thème, notions dans l'ordre, pièges, paires à ne pas confondre), pour un exercice.
+  Données : `theme:` et `nom:` dans l'en-tête d'une notion, `## Ne pas confondre avec`, et un fichier
+  `domaines/<COURS>.yaml` (régions, thèmes, emblèmes, formule-clef, légende arthurienne). Une notion sans thème
+  tombe dans « à ranger ». Voir `reports/refonte-grimoire.md`.
 - **Page notion** : rendu propre, `[[liens]]` affichés avec le titre, édition Markdown (Ctrl+S), historique
   git et diff, état de forge, aperçu « si tu réussis → solide le 9 déc. », lignée, rétroliens, séances et
   simulations liées, boutons *Forger* et *Revoir* qui ouvrent une séance avec Merlin.
-- **Notions** (filtres et tris), **Séances** (journal), **Carte** (`ACCUEIL.md`).
+- **Notions** (filtres et tris), **Séances** (journal), **Sommaire** (`ACCUEIL.md`).
 
 **Salle d'étude**
 - **Le travail de Merlin en direct** : sa réflexion, chaque outil lancé (avec son résultat ou son échec), ses

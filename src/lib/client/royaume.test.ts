@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyserDomaine, analyserNotion, construireCarte, nomCourt } from '../server/grimoire-parse.ts';
-import { construire, enveloppe, lignee, ouvrirPour, preparer } from './royaume.ts';
+import { construire, enveloppe, lignee, ouvrirPour, planNiveaux, preparer } from './royaume.ts';
 
 const note = (slug: string, tete: string, corps: string) => analyserNotion(slug, `notions/${slug}.md`, `---\n${tete}\n---\n${corps}`);
 
@@ -113,5 +113,17 @@ describe('en-tête cassé', () => {
     const n = analyserNotion('x', 'notions/x.md', '---\ncours: MTH1008\nforge: fragile\nexamen_fait: 2026-12-10 (Pat : fini)\n---\n# T\n');
     expect(n.cours).toBe('MTH1008');
     expect(n.forge).toBe('fragile');
+  });
+});
+
+describe('plan des niveaux', () => {
+  const ns = ['a', 'b', 'c', 'd', 'e'].map((x, i) => note(x, `cours: Y\ntheme: t${i}\nforge: fragile`, i === 4 ? `# ${x}\n\n## Découle de\n- [[a]]\n- [[d]]\n` : `# ${x}\n`));
+  const d = construireCarte(ns, [], '2026-12-10').domaines.find((x) => x.cours === 'Y')!;
+  const P = preparer(d);
+  it('met les fondations dans la première rangée, jusqu\'à quatre par rangée', () => {
+    const c = construire(P, new Set(), new Map(), (s) => s.length * 7);
+    const plan = planNiveaux(P, c, false)[0];
+    const rang = Object.fromEntries(plan.enfants.map((e) => [e.membres[0].id, e.niveau]));
+    expect(rang).toEqual({ 't:t0': 0, 't:t1': 0, 't:t2': 0, 't:t3': 0, 't:t4': 1 });
   });
 });

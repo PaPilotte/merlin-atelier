@@ -140,8 +140,8 @@
         {/each}
       </div>
       <div class="ligne liens">
-        <a class="bouton petit" href="/grimoire"><Icone nom="graphe" taille={15} /> Graphe</a>
-        <a class="bouton petit" href="/grimoire/carte"><Icone nom="grimoire" taille={15} /> Carte</a>
+        <a class="bouton petit" href="/grimoire"><Icone nom="graphe" taille={15} /> Carte</a>
+        <a class="bouton petit" href="/grimoire/carte"><Icone nom="grimoire" taille={15} /> Sommaire</a>
       </div>
     </section>
 

@@ -49,6 +49,7 @@ export interface Lien {
   n: number; // nombre de raisonnements fondus dans ce trait
   inf: number[]; // indices des raisonnements concernés
   notes: string[]; // confusions : ce que dit la note
+  bomb?: number; // côté et amplitude de la courbure retenus (stable d'une image à l'autre)
   a?: string; // confusions : slugs d'origine
   b?: string;
 }
@@ -471,7 +472,7 @@ export function planNiveaux(P: Prepare, c: Coupe, etroit = false): GroupePlan[] 
           feuille: false
         }))
         .filter((e) => e.membres.length),
-      etroit ? 1 : 3
+      etroit ? 1 : regionsPresentes ? 3 : 4
     )
   });
   for (const t of c.territoires) {

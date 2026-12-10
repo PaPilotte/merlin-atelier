@@ -232,7 +232,7 @@ export function anomalies(notions: Notion[], seances: Seance[], accueil: Section
   return out;
 }
 
-// ─── Graphe ───────────────────────────────────────────────────────────────
+// ─── Graphe plat (structure de données ; l'affichage est la carte du royaume, voir construireCarte) ───
 export interface NoeudGraphe {
   id: string;
   genre: 'notion' | 'fantome' | 'jonction';

@@ -223,7 +223,7 @@
           {/if}
           {#if !sel}<button class="ouvrir-apercu" onclick={() => (apercu = !apercu)} aria-expanded={apercu}>{apercu ? 'Fermer' : 'Où j’en suis'}</button>{/if}
           <button class="ouvrir-legende" onclick={basculerLegende} aria-expanded={legende} aria-label="Légende">{legende ? '×' : '?'}</button>
-          {#if legende}
+          {#if legende && !sel}
             <div class="legende">
               <p class="titre-leg">Lire la carte</p>
               <ul>
@@ -1036,7 +1036,7 @@
       position: absolute;
       inset: auto 0 0 0;
       width: auto;
-      max-height: 58%;
+      max-height: 50%;
       margin: 0;
       padding-top: 0;
       z-index: 6;

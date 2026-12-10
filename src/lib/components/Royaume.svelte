@@ -164,18 +164,22 @@
   function demarrerSimulation(reveil: number) {
     sim?.stop();
     const noeuds = coupe.noeuds;
-    const liens = coupe.liens.map((l) => ({ source: l.source, target: l.target, genre: l.genre, n: l.n }));
+    // Les jonctions ⊕ restent collées à leurs prémisses et à leur conclusion (dans les deux axes) ; tous les
+    // autres liens ne tirent qu'horizontalement : le sens vertical appartient aux rangées (fondations en haut).
+    const collés = coupe.liens.filter((l) => l.genre === 'ensemble' || l.source.genre === 'jonction').map((l) => ({ source: l.source, target: l.target, genre: l.genre }));
+    liensX = coupe.liens.filter((l) => !(l.genre === 'ensemble' || l.source.genre === 'jonction'));
     sim = forceSimulation<Vis>(noeuds)
       .stop()
       .alphaDecay(0.035)
       .velocityDecay(0.42)
       .force(
-        'lien',
-        forceLink<Vis, { source: Vis; target: Vis; genre: string; n: number }>(liens)
+        'jonctions',
+        forceLink<Vis, { source: Vis; target: Vis; genre: string }>(collés)
           .id((d) => d.id)
-          .distance((l) => (l.genre === 'ensemble' ? 46 : l.genre === 'confusion' ? 170 : l.genre === 'agrege' ? (l.source.genre === 'region' ? 360 : 290) : 130))
-          .strength((l) => (l.genre === 'confusion' ? 0.015 : l.genre === 'ensemble' ? 0.7 : l.genre === 'agrege' ? 0.025 : 0.22))
+          .distance(44)
+          .strength(0.7)
       )
+      .force('liens', forceLiensX)
       .force('charge', forceManyBody<Vis>().strength((d) => (d.genre === 'region' ? -700 : d.genre === 'theme' ? -320 : d.genre === 'jonction' ? -20 : -120)).distanceMax(520).theta(1))
       .force('niveaux', forceNiveaux)
       .force('y', forceY<Vis>(0).strength(0.004))
@@ -185,6 +189,22 @@
     sim.alpha(reveil);
     sale = true;
     reveiller();
+  }
+
+  // Les notions reliées se rapprochent en largeur ; une confusion (≠) les garde seulement « dans le même coin ».
+  let liensX: Lien[] = [];
+  function forceLiensX(alpha: number) {
+    for (const l of liensX) {
+      const k = (l.genre === 'confusion' ? 0.012 : l.genre === 'agrege' ? 0.01 : 0.05) * alpha;
+      const dx = (l.target.x - l.source.x) * k;
+      l.source.vx += dx;
+      l.target.vx -= dx;
+      if (l.genre === 'confusion') {
+        const dy = (l.target.y - l.source.y) * k * 0.5;
+        l.source.vy += dy;
+        l.target.vy -= dy;
+      }
+    }
   }
 
   // Rangées : chaque groupe range ses enfants par niveau de raisonnement, fondations en haut, autour de son centre.
@@ -266,7 +286,7 @@
           if (ox <= 0 || oy <= 0) continue;
           const horizontal = ox < oy * 1.4;
           const sens = horizontal ? Math.sign((a.x0 + a.x1) / 2 - (b.x0 + b.x1) / 2) || 1 : Math.sign((a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2) || 1;
-          const d = (horizontal ? ox : oy) * 0.18 * Math.min(1, alpha * 3 + 0.15);
+          const d = Math.min(5, (horizontal ? ox : oy) * 0.05) * Math.min(1, alpha * 3 + 0.15);
           for (const v of a.g.membres) horizontal ? (v.vx += sens * d) : (v.vy += sens * d);
           for (const v of b.g.membres) horizontal ? (v.vx -= sens * d) : (v.vy -= sens * d);
         }
@@ -284,7 +304,8 @@
         const bw = b.dy ? Math.max(b.w, 170) : b.w;
         const ah = a.h + a.dy * 2;
         const bh = b.h + b.dy * 2;
-        const ecartX = (aw + bw) / 2 + 14;
+        const groupes = a.dy && b.dy;
+        const ecartX = (aw + bw) / 2 + (groupes ? 70 : 14);
         const ecartY = (ah + bh) / 2 + 12;
         const dx = b.x - a.x;
         const dy = b.y + b.dy - (a.y + a.dy);
@@ -292,10 +313,10 @@
         const oy = ecartY - Math.abs(dy);
         if (ox <= 0 || oy <= 0) continue;
         if (ox < oy) {
-          const p = (ox / 2) * (dx >= 0 ? 1 : -1) * 0.6;
+          const p = Math.min(6, ox / 2) * (dx >= 0 ? 1 : -1) * 0.5;
           b.vx += p; a.vx -= p;
         } else {
-          const p = (oy / 2) * (dy >= 0 ? 1 : -1) * 0.6;
+          const p = Math.min(6, oy / 2) * (dy >= 0 ? 1 : -1) * 0.5;
           b.vy += p; a.vy -= p;
         }
       }
@@ -323,8 +344,8 @@
       const t = coupe.territoires.find((x) => x.id === suivre!.id);
       const v = coupe.parId.get(suivre.id);
       // une notion : on cadre aussi ses voisines directes, pour garder le contexte
-      const voisines = v && v.genre === 'notion' ? [...(P.prerequis.get(v.id) ?? []), ...(P.consequences.get(v.id) ?? [])].map((s) => coupe.repDe.get(s)).filter((x): x is Vis => !!x) : [];
-      const cible = t ? cadrer(t.membres, 90) : v ? cadrer([v, ...voisines], 110) : null;
+      const voisines = v && v.genre === 'notion' && boiteW >= 700 ? [...(P.prerequis.get(v.id) ?? []), ...(P.consequences.get(v.id) ?? [])].map((s) => coupe.repDe.get(s)).filter((x): x is Vis => !!x && x.genre === 'notion') : [];
+      const cible = t ? cadrer(t.membres, 90) : v ? cadrer([v, ...voisines], boiteW < 700 ? 60 : 110) : null;
       if (cible) cam = { ...cible, fin: maintenant() + 400 };
       if (maintenant() > suivre.jusque) suivre = null;
     }
@@ -352,6 +373,8 @@
   }
 
   // ── caméra ───────────────────────────────────────────────────────────────────
+  // Sur téléphone, la feuille de détail recouvre le bas de la carte : on cadre dans la partie restée visible.
+  const masque = () => (boiteW < 700 && selection ? Math.round(boiteH * 0.52) : 0);
   function cadrer(vs: { x: number; y: number; w: number; h: number; dy?: number }[], marge = 60) {
     if (!vs.length || !boiteW) return null;
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -361,8 +384,12 @@
     }
     // les libellés des médaillons pendent sous les disques : on leur garde de la place
     const bas = 58;
-    const k = Math.max(0.18, Math.min(1.35, Math.min((boiteW - 2 * marge) / Math.max(1, x1 - x0), (boiteH - 2 * marge - bas) / Math.max(1, y1 - y0))));
-    return { x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k - bas / 2 + 6, k };
+    const cache = masque();
+    const dispo = boiteH - cache;
+    const kMax = vs.length === 1 && vs[0].h < 60 && boiteW < 700 ? 1.15 : 1.35;
+    const k = Math.max(0.18, Math.min(kMax, Math.min((boiteW - 2 * marge) / Math.max(1, x1 - x0), (dispo - 2 * marge - bas) / Math.max(1, y1 - y0))));
+    // le centre de la zone visible, pas celui du canevas
+    return { x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k - bas / 2 + 6 - cache / 2, k };
   }
 
   export function centrer(animer = true) {
@@ -505,23 +532,58 @@
     return [v.x + dx * Math.min(t, 1), v.y + dy * Math.min(t, 1)];
   }
 
-  function courbe(l: Lien): { p0: [number, number]; c: [number, number]; p1: [number, number] } {
+  type Courbe = { p0: [number, number]; c: [number, number]; p1: [number, number] };
+  let courbes = new Map<Lien, Courbe>();
+  const courbeDe = (l: Lien) => courbes.get(l) ?? courbe(l);
+
+  function courbe(l: Lien): Courbe {
     const a = l.source, b = l.target;
     const p0 = bord(a, b);
     const p1 = bord(b, a, l.genre === 'ensemble' ? 1 : 5);
     const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
     const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
     const d = Math.hypot(dx, dy) || 1;
+    const fabrique = (bomb: number): Courbe => ({ p0, c: [mx - (dy / d) * bomb, my + (dx / d) * bomb], p1 });
+    if (l.genre === 'ensemble') return fabrique(0);
+    // Le trait s'écarte du côté où il ne traverse aucun autre élément (et garde ce côté tant qu'il est libre).
+    const base = Math.min(70, d * 0.14);
     const sens = (a.index + b.index) % 2 ? 1 : -1;
-    const bomb = l.genre === 'ensemble' ? 0 : Math.min(60, d * 0.12) * sens;
-    return { p0, c: [mx - (dy / d) * bomb, my + (dx / d) * bomb], p1 };
+    const essais = [sens * base, -sens * base, sens * base * 2.4, -sens * base * 2.4, sens * base * 4, -sens * base * 4, sens * 250, -sens * 250, sens * 340, -sens * 340, sens * 460, -sens * 460];
+    const libre = (c: Courbe) => {
+      for (const o of coupe.noeuds) {
+        if (o === a || o === b || o.genre === 'jonction') continue;
+        const w = (o.dy ? Math.max(o.w, 170) : o.w) / 2 + 8;
+        const h = (o.h + o.dy * 2) / 2 + 8;
+        const cy = o.y + o.dy;
+        for (const t of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+          const u = 1 - t;
+          const x = u * u * c.p0[0] + 2 * u * t * c.c[0] + t * t * c.p1[0];
+          const y = u * u * c.p0[1] + 2 * u * t * c.c[1] + t * t * c.p1[1];
+          if (Math.abs(x - o.x) < w && Math.abs(y - cy) < h) return false;
+        }
+      }
+      return true;
+    };
+    if (l.bomb != null) {
+      const c = fabrique(l.bomb);
+      if (libre(c)) return c;
+    }
+    for (const e of essais) {
+      const c = fabrique(e);
+      if (libre(c)) {
+        l.bomb = e;
+        return c;
+      }
+    }
+    l.bomb = essais[0];
+    return fabrique(essais[0]);
   }
-  const pointCourbe = (c: ReturnType<typeof courbe>, t: number): [number, number] => {
+  const pointCourbe = (c: Courbe, t: number): [number, number] => {
     const u = 1 - t;
     return [u * u * c.p0[0] + 2 * u * t * c.c[0] + t * t * c.p1[0], u * u * c.p0[1] + 2 * u * t * c.c[1] + t * t * c.p1[1]];
   };
 
-  function fleche(ctx: CanvasRenderingContext2D, c: ReturnType<typeof courbe>, taille: number) {
+  function fleche(ctx: CanvasRenderingContext2D, c: Courbe, taille: number) {
     const ang = Math.atan2(c.p1[1] - c.c[1], c.p1[0] - c.c[0]);
     ctx.beginPath();
     ctx.moveTo(c.p1[0], c.p1[1]);
@@ -549,6 +611,19 @@
     const sx = (x: number) => x * k + vue.x + W / 2;
     const sy = (y: number) => y * k + vue.y + H / 2;
     titres = [];
+    courbes = new Map(coupe.liens.map((l) => [l, courbe(l)]));
+
+    // filigrane : l'emblème du royaume, immense et à peine visible, comme un sceau sur le parchemin
+    if (domaine.embleme) {
+      ctx.save();
+      ctx.globalAlpha = sombre ? 0.07 : 0.085;
+      ctx.fillStyle = teinte(0, 1, 0);
+      ctx.font = `400 ${Math.min(W, H) * 0.78}px ${couleurs.titre}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(domaine.embleme, W * 0.5 + vue.x * 0.08, H * 0.52 + vue.y * 0.08);
+      ctx.restore();
+    }
 
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * (vue.x + W / 2), dpr * (vue.y + H / 2));
     ctx.lineJoin = 'round';
@@ -595,7 +670,7 @@
       ctx.globalAlpha = alpha;
       ctx.setLineDash(tirets.map((x) => x / k));
       for (const l of ls) {
-        const c = courbe(l);
+        const c = courbeDe(l);
         ctx.lineWidth = (l.genre === 'agrege' ? ep + Math.min(6, Math.sqrt(l.n) * 1.3) : ep) / k * (k < 1 ? Math.max(0.8, k) : 1);
         ctx.beginPath();
         ctx.moveTo(c.p0[0], c.p0[1]);
@@ -604,7 +679,7 @@
       }
       ctx.setLineDash([]);
       if (fleches) {
-        for (const l of ls) if (l.genre !== 'ensemble') fleche(ctx, courbe(l), (l.genre === 'agrege' ? 13 + Math.min(7, l.n) : 10) / Math.max(k, 0.55));
+        for (const l of ls) if (l.genre !== 'ensemble') fleche(ctx, courbeDe(l), (l.genre === 'agrege' ? 13 + Math.min(7, l.n) : 10) / Math.max(k, 0.55));
       }
       ctx.globalAlpha = 1;
     };
@@ -620,7 +695,7 @@
     for (const l of coupe.liens) {
       if (l.genre !== 'confusion' && !(l.genre === 'agrege' && l.n > 1)) continue;
       // un badge sur un trait trop court cacherait les éléments qu'il relie
-      const c = courbe(l);
+      const c = courbeDe(l);
       if (Math.hypot(c.p1[0] - c.p0[0], c.p1[1] - c.p0[1]) * k < 64) continue;
       const [x, y] = pointCourbe(c, 0.5);
       if (l.genre === 'agrege') pastilles.push({ x, y, t: '×' + l.n, c: couleurs.encre2 });
@@ -936,7 +1011,7 @@
     let meilleur: Lien | undefined;
     let d0 = 9 / vue.k;
     for (const l of coupe.liens) {
-      const c = courbe(l);
+      const c = courbeDe(l);
       for (let i = 1; i < 12; i++) {
         const [x, y] = pointCourbe(c, i / 12);
         const d = Math.hypot(x - m.x, y - m.y);
@@ -1140,7 +1215,7 @@
           for (let i = 0; i < 120; i++) sim?.tick();
           centrer(false);
         },
-        stats: () => ({ noeuds: coupe.noeuds.length, liens: coupe.liens.length, dessinMs: +mesure.dessin.toFixed(2), simMs: +mesure.sim.toFixed(2), images: mesure.images, k: +vue.k.toFixed(2), alpha: +(sim?.alpha() ?? 0).toFixed(3) })
+        stats: () => ({ etendue: (() => { const xs = coupe.noeuds.map((v) => v.x), ys = coupe.noeuds.map((v) => v.y); return [Math.round(Math.max(...xs) - Math.min(...xs)), Math.round(Math.max(...ys) - Math.min(...ys))]; })(), noeuds: coupe.noeuds.length, liens: coupe.liens.length, dessinMs: +mesure.dessin.toFixed(2), simMs: +mesure.sim.toFixed(2), images: mesure.images, k: +vue.k.toFixed(2), alpha: +(sim?.alpha() ?? 0).toFixed(3) })
       };
     observateur = new ResizeObserver(() => {
       const premier = !boiteW;
