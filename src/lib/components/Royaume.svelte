@@ -329,9 +329,16 @@
     if (suivre) {
       const t = coupe.territoires.find((x) => x.id === suivre!.id);
       const v = coupe.parId.get(suivre.id);
-      // une notion : on cadre aussi ses voisines directes, pour garder le contexte
-      const voisines = v && v.genre === 'notion' && boiteW >= 700 ? [...(P.prerequis.get(v.id) ?? []), ...(P.consequences.get(v.id) ?? [])].map((s) => coupe.repDe.get(s)).filter((x): x is Vis => !!x && x.genre === 'notion') : [];
-      const cible = t ? cadrer(t.membres, 90) : v ? cadrer([v, ...voisines], boiteW < 700 ? 60 : 110) : null;
+      // une notion : on cadre aussi ses voisines directes (même fermées dans un médaillon) tant que le texte
+      // reste lisible ; sinon on se rabat sur celles qui sont visibles à côté d'elle.
+      let cible: { x: number; y: number; k: number } | null = null;
+      if (t) cible = cadrer(t.membres, 90);
+      else if (v) {
+        const reps = v.genre === 'notion' ? [...(P.prerequis.get(v.id) ?? []), ...(P.consequences.get(v.id) ?? [])].map((s) => coupe.repDe.get(s)).filter((x): x is Vis => !!x && x !== v) : [];
+        const marge = boiteW < 700 ? 60 : 110;
+        cible = cadrer([v, ...reps], marge);
+        if (!cible || (v.genre === 'notion' && cible.k < 0.85)) cible = cadrer([v, ...reps.filter((x) => x.genre === 'notion')], marge);
+      }
       if (cible) cam = { ...cible, fin: maintenant() + 400 };
       if (maintenant() > suivre.jusque) suivre = null;
     }
@@ -372,7 +379,7 @@
     const bas = 58;
     const cache = masque();
     const dispo = boiteH - cache;
-    const kMax = vs.length === 1 && vs[0].h < 60 && boiteW < 700 ? 1.15 : 1.35;
+    const kMax = vs.length === 1 && vs[0].h < 60 && boiteW < 700 ? 1.05 : 1.1;
     const k = Math.max(0.18, Math.min(kMax, Math.min((boiteW - 2 * marge) / Math.max(1, x1 - x0), (dispo - 2 * marge - bas) / Math.max(1, y1 - y0))));
     // le centre de la zone visible, pas celui du canevas
     return { x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k - bas / 2 + 6 - cache / 2, k };
