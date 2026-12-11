@@ -89,7 +89,12 @@
 
   async function changerVoix(v: string) {
     voix = v;
-    await api('/api/reglages', { method: 'POST', json: { voix: v } }).catch(() => {});
+    // Mémorisée sur le serveur : la même voix reviendra sur tous les appareils, et pour les prochains briefings.
+    try {
+      await api('/api/reglages', { method: 'POST', json: { voix: v } });
+    } catch {
+      message = 'La voix change pour cette écoute, mais le choix n’a pas pu être mémorisé.';
+    }
     preparer();
   }
 
