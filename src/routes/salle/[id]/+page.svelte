@@ -13,6 +13,7 @@
   import { lirePosition, lireQcm, rendreLigne } from '#lib/markdown.ts';
   import type { Cible, Etape, ExtrasMessage, MessageChat, QcmChat } from '#lib/shared/types.ts';
   import { apercuVoix, creerConversation, type EtatConversation } from '#lib/client/conversation.ts';
+  import { lecteur } from '#lib/client/lecture.svelte.ts';
 
   let { data } = $props();
 
@@ -512,7 +513,13 @@
 
   // ─── Copier, modifier, supprimer un message (comme un chat classique) ───
   let edition = $state<MessageChat | null>(null);
-  async function actionMessage(m: MessageChat, a: 'copier' | 'modifier' | 'supprimer') {
+  // « Écouter » : Merlin lit son message à voix haute, avec la voix choisie (un seul message à la fois).
+  async function lireMessage(m: MessageChat) {
+    await lecteur.lire(String(m.id), m.contenu, voixChoisie || data.voix);
+    if (lecteur.erreur) toast('Lecture impossible', lecteur.erreur, 'alerte');
+  }
+  async function actionMessage(m: MessageChat, a: 'copier' | 'modifier' | 'supprimer' | 'ecouter') {
+    if (a === 'ecouter') return lireMessage(m);
     if (a === 'copier') {
       try {
         await navigator.clipboard.writeText(m.contenu);
@@ -544,6 +551,7 @@
   }
 
   async function envoyer(texte: string, pieces: string[], parle = false): Promise<boolean> {
+    lecteur.arreter(); // Merlin se tait quand Pat répond
     if (edition) {
       // le message modifié et tout ce qui le suit disparaissent avant l'envoi de la nouvelle version
       const id = edition.id;
@@ -745,6 +753,7 @@
       else composeur?.remplir(dire);
     }
     return () => {
+      lecteur.arreter();
       fin();
       mq.removeEventListener('change', majMobile);
       mqLarge.removeEventListener('change', majMobile);
@@ -896,7 +905,7 @@
           </div>
         {/if}
         {#each messages as m (m.id)}
-          <Message {m} titres={data.titres} {existants} onouvrir={afficher} onrepondre={repondre} onaction={m.id > 0 ? (a) => actionMessage(m, a) : undefined} />
+          <Message {m} titres={data.titres} {existants} onouvrir={afficher} onrepondre={repondre} onaction={m.id > 0 ? (a) => actionMessage(m, a) : undefined} peutEcouter={data.voixServeur} ecoute={lecteur.id === String(m.id) ? lecteur.etat : 'repos'} />
         {/each}
         {#if direct}
           <Message

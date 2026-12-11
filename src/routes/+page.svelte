@@ -5,6 +5,7 @@
   import { direct } from '#lib/client/direct.svelte.ts';
   import Icone from '#lib/components/Icone.svelte';
   import BarreForge from '#lib/components/BarreForge.svelte';
+  import CarteBriefing from '#lib/components/CarteBriefing.svelte';
 
   let { data } = $props();
   const r = $derived(data.resume);
@@ -64,6 +65,10 @@
       <a class="bouton" href="/salle?nouvelle=1"><Icone nom="salle" /> Nouvelle séance</a>
     </div>
   </header>
+
+  {#if data.briefings.length}
+    <CarteBriefing briefings={data.briefings} voixServeur={page.data.voixServeur} voixInitiale={page.data.voix} />
+  {/if}
 
   {#if !data.hermes.ok}
     <div class="alerte carte">

@@ -58,7 +58,7 @@ export function nomCourt(titre: string, max = 34): string {
  * on retombe sur une lecture ligne à ligne plutôt que de perdre tout l'en-tête : une seule virgule
  * mal placée ne doit pas faire passer toute une notion pour « neuve et sans cours ».
  */
-function lireEnTete(source: string): { data: Record<string, unknown>; contenu: string } {
+export function lireEnTete(source: string): { data: Record<string, unknown>; contenu: string } {
   try {
     const m = matter(source);
     return { data: m.data ?? {}, contenu: m.content };

@@ -6,6 +6,8 @@ import { config, dossiers, dansRacine, aujourdhui } from './config.ts';
 import { emettre } from './bus.ts';
 import { db } from './db.ts';
 import { commiter } from './git.ts';
+import { listerBriefings, preparerAudio } from './briefing.ts';
+import { voixDisponible } from './voix.ts';
 import {
   analyserAccueil,
   analyserNotion,
@@ -69,8 +71,16 @@ export function etat(): Etat {
   return e;
 }
 
+let minuteurBriefing: NodeJS.Timeout | undefined;
 function invalider(rel: string) {
   g.__grimoire = null;
+  // Un briefing vient d'être écrit ou modifié : l'audio se prépare tout de suite, pour qu'il soit prêt au réveil.
+  if (/^briefings\/[^/]+\.md$/.test(rel.replace(/\\/g, '/')) && voixDisponible()) {
+    clearTimeout(minuteurBriefing);
+    minuteurBriefing = setTimeout(() => {
+      for (const b of listerBriefings().filter((x) => !x.essai).slice(0, 2)) void preparerAudio(b.slug).catch(() => {});
+    }, 3000);
+  }
   emettre({ type: 'grimoire', chemin: rel });
   clearTimeout(g.__grimoireIdx);
   g.__grimoireIdx = setTimeout(indexer, 400);

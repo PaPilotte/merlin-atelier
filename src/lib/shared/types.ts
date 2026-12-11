@@ -245,3 +245,16 @@ export interface DefinitionDomaine {
   regions: { id: string; titre: string; embleme: string; essence: string; legende: string }[];
   themes: { id: string; titre: string; region: string; embleme: string; essence: string; formule: string; legende: string }[];
 }
+
+// ─── Briefings audio (matin, soir) ────────────────────────────────────────
+export interface Briefing {
+  slug: string; // nom de fichier sans .md : « 2027-01-07-matin » ou « essai-2027-01-07-matin »
+  date: string; // AAAA-MM-JJ
+  moment: 'matin' | 'soir' | string;
+  titre: string;
+  essai: boolean;
+  sources: string;
+  texte: string; // le texte parlé (Markdown simple)
+  mots: number;
+  modifie: number;
+}

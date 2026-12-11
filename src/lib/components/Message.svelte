@@ -14,10 +14,15 @@
     reflechit = false,
     onouvrir,
     onrepondre,
-    onaction
+    onaction,
+    peutEcouter = false,
+    ecoute = 'repos'
   }: {
     /** copier (tous), modifier ou supprimer (messages de Pat) */
-    onaction?: (a: 'copier' | 'modifier' | 'supprimer') => void;
+    onaction?: (a: 'copier' | 'modifier' | 'supprimer' | 'ecouter') => void;
+    /** la voix de Merlin est disponible : un bouton « Écouter » sous ses messages */
+    peutEcouter?: boolean;
+    ecoute?: 'repos' | 'charge' | 'lit';
     /** Pat répond à une demande de Merlin (approbation d'une commande, question) */
     onrepondre?: (id: string, reponse: string) => void;
     m: Pick<MessageChat, 'role' | 'contenu' | 'outils' | 'pieces' | 'statut' | 'cree' | 'extras'>;
@@ -204,6 +209,12 @@
       <div class="pied">
         {#if onaction}
           <button class="action" onclick={() => onaction('copier')} aria-label="Copier" title="Copier"><Icone nom="copier" taille={14} /></button>
+          {#if peutEcouter && m.role === 'assistant' && m.contenu.trim()}
+            <button class="action ecoute" class:actif={ecoute !== 'repos'} onclick={() => onaction('ecouter')} aria-label={ecoute === 'repos' ? 'Écouter ce message' : 'Arrêter la lecture'} title={ecoute === 'repos' ? 'Écouter ce message' : 'Arrêter la lecture'} aria-pressed={ecoute !== 'repos'}>
+              {#if ecoute === 'charge'}<span class="tourne"><Icone nom="sablier" taille={14} /></span>{:else if ecoute === 'lit'}<Icone nom="stop" taille={14} />{:else}<Icone nom="volume" taille={14} />{/if}
+              <span class="libelle-action">{ecoute === 'repos' ? 'Écouter' : ecoute === 'charge' ? 'Un instant…' : 'Arrêter'}</span>
+            </button>
+          {/if}
           {#if m.role === 'user'}
             <button class="action" onclick={() => onaction('modifier')} aria-label="Modifier" title="Modifier et renvoyer"><Icone nom="crayon" taille={14} /></button>
             <button class="action" onclick={() => onaction('supprimer')} aria-label="Supprimer" title="Supprimer ce message et sa réponse"><Icone nom="poubelle" taille={14} /></button>
@@ -495,6 +506,20 @@
     background: none;
     color: var(--encre-3);
     cursor: pointer;
+  }
+  .action.ecoute {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0 0.6rem;
+  }
+  .action.ecoute.actif {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .libelle-action {
+    font-size: 0.78rem;
   }
   .action:hover {
     color: var(--accent);
