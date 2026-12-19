@@ -3,7 +3,7 @@
   import { REGISTRE } from '#lib/sims/registre.ts';
   import type { Simulation } from '#lib/shared/types.ts';
 
-  let { sim, compacte = false }: { sim: Simulation; compacte?: boolean } = $props();
+  let { sim, compacte = false, remplir = false }: { sim: Simulation; compacte?: boolean; /** occupe toute la hauteur du parent (page plein cadre) */ remplir?: boolean } = $props();
   const Comp = $derived(sim.mode === 'composant' && sim.composant ? REGISTRE[sim.composant] : null);
   // Les paramètres changent quand Merlin met à jour la simulation : on remonte le composant.
   const cle = $derived(JSON.stringify([sim.slug, sim.composant, sim.params, sim.cree]));
@@ -13,8 +13,8 @@
   onMount(() => (monte = true));
 </script>
 
-<div class="vue-sim" class:compacte>
-  {#if sim.description}<button type="button" class="description" class:ouverte onclick={() => (ouverte = !ouverte)} title="Cliquer pour tout lire">{sim.description}</button>{/if}
+<div class="vue-sim" class:compacte class:remplir>
+  {#if sim.description && !remplir}<button type="button" class="description" class:ouverte onclick={() => (ouverte = !ouverte)} title="Cliquer pour tout lire">{sim.description}</button>{/if}
   {#if sim.mode === 'html'}
     <iframe
       src="/bac-a-sable/{sim.slug}?v={encodeURIComponent(sim.cree)}"
@@ -72,6 +72,17 @@
   }
   .compacte .description.ouverte {
     display: block;
+  }
+  .remplir {
+    flex: 1;
+    min-height: 0;
+  }
+  .remplir iframe {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
   }
   .compacte iframe {
     flex: 1;
