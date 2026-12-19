@@ -73,7 +73,7 @@
     <span class="espace"></span>
     {#if !plein}<button class="fermer" onclick={onfermer} aria-label="Fermer le panneau" title="Fermer le panneau"><Icone nom="fermer" taille={16} /></button>{/if}
   </div>
-  <div class="contenu">
+  <div class="contenu" class:sim={contenu?.genre === 'simulation'}>
     {#if !contenu}
       <p class="muet">Chargement…</p>
     {:else if contenu.genre === 'erreur'}
@@ -175,6 +175,19 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 1rem 1.1rem 2rem;
+  }
+  /* Simulation : colonne qui remplit le panneau ; le défilement ne vient qu'en dessous de la hauteur minimale. */
+  .contenu.sim {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0.8rem;
+  }
+  .contenu.sim :global(.ligne) {
+    flex-shrink: 0;
+  }
+  .contenu.sim h2 {
+    font-size: 1.05rem;
+    margin-bottom: 0.3rem;
   }
   h2 {
     margin: 0 0 0.5rem;

@@ -9,11 +9,12 @@
   const cle = $derived(JSON.stringify([sim.slug, sim.composant, sim.params, sim.cree]));
   // Les simulations sont interactives (hasard, animation, canvas) : rendu dans le navigateur uniquement.
   let monte = $state(false);
+  let ouverte = $state(false);
   onMount(() => (monte = true));
 </script>
 
 <div class="vue-sim" class:compacte>
-  {#if sim.description}<p class="description">{sim.description}</p>{/if}
+  {#if sim.description}<button type="button" class="description" class:ouverte onclick={() => (ouverte = !ouverte)} title="Cliquer pour tout lire">{sim.description}</button>{/if}
   {#if sim.mode === 'html'}
     <iframe
       src="/bac-a-sable/{sim.slug}?v={encodeURIComponent(sim.cree)}"
@@ -32,18 +33,49 @@
 </div>
 
 <style>
+  .vue-sim {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
   .description {
-    margin: 0 0 0.8rem;
+    margin: 0 0 0.5rem;
     color: var(--encre-2);
+    font: inherit;
+    text-align: left;
+    width: 100%;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: default;
   }
   iframe {
     width: 100%;
     height: min(78vh, 720px);
     border: 1px solid var(--bord);
     border-radius: var(--r-petit);
-    background: #fff;
+    background: #1a1a22;
+  }
+  /* Dans le panneau : la simulation prend toute la hauteur libre (elle suit le curseur de largeur et la fenêtre). */
+  .compacte {
+    flex: 1;
+  }
+  .compacte .description {
+    font-size: 0.85rem;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .compacte .description.ouverte {
+    display: block;
   }
   .compacte iframe {
-    height: 60vh;
+    flex: 1;
+    height: auto;
+    min-height: 360px;
   }
 </style>
